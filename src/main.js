@@ -846,6 +846,54 @@ document.getElementById('btn-reset').addEventListener('click', (e) => {
   resetSkater();
 });
 
+// Virtual joystick: push in any direction and the skater carves that way, relative to the camera.
+// How far you push sets the speed; pulling straight back brakes.
+const joy = { active: false, x: 0, y: 0, id: null };
+{
+  const base = document.getElementById('joystick');
+  const knob = document.getElementById('joystick-knob');
+  const RADIUS = 52;
+  const move = (e) => {
+    const r = base.getBoundingClientRect();
+    let dx = e.clientX - (r.left + r.width / 2);
+    let dy = e.clientY - (r.top + r.height / 2);
+    // an upright phone shows the game turned a quarter turn; turn the touch back to match
+    if (view.rotated) [dx, dy] = [dy, -dx];
+    const len = Math.hypot(dx, dy);
+    if (len > RADIUS) {
+      dx = (dx / len) * RADIUS;
+      dy = (dy / len) * RADIUS;
+    }
+    knob.style.transform = `translate(${dx}px, ${dy}px)`;
+    joy.x = dx / RADIUS;
+    joy.y = -dy / RADIUS;
+  };
+  const end = (e) => {
+    if (e.pointerId !== joy.id) return;
+    joy.active = false;
+    joy.id = null;
+    joy.x = 0;
+    joy.y = 0;
+    knob.style.transform = '';
+    base.classList.remove('active', 'braking');
+  };
+  base.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    audio.unlock();
+    joy.active = true;
+    joy.id = e.pointerId;
+    base.setPointerCapture(e.pointerId);
+    base.classList.add('active');
+    move(e);
+  });
+  base.addEventListener('pointermove', (e) => {
+    if (joy.active && e.pointerId === joy.id) move(e);
+  });
+  base.addEventListener('pointerup', end);
+  base.addEventListener('pointercancel', end);
+  joy.base = base;
+}
+
 // Touch controls
 document.querySelectorAll('.touch-btn').forEach((btn) => {
   const code = btn.dataset.key;
@@ -905,10 +953,32 @@ function animate(now) {
 
   // Player controls
   const boost = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 1.4 : 1.0;
-  const forward = keys.has('KeyW') || keys.has('ArrowUp');
-  const backward = keys.has('KeyS') || keys.has('ArrowDown');
-  const left = keys.has('KeyA') || keys.has('ArrowLeft');
-  const right = keys.has('KeyD') || keys.has('ArrowRight');
+  let forward = keys.has('KeyW') || keys.has('ArrowUp');
+  let backward = keys.has('KeyS') || keys.has('ArrowDown');
+  let left = keys.has('KeyA') || keys.has('ArrowLeft');
+  let right = keys.has('KeyD') || keys.has('ArrowRight');
+
+  // Joystick: steer towards the pushed direction (camera-relative), throttle by how far it is pushed
+  let throttle = 1;
+  let joySteer = 0;
+  const joyMag = Math.min(1, Math.hypot(joy.x, joy.y));
+  let joyBrake = false;
+  if (joy.active && joyMag > 0.16) {
+    joyBrake = joy.y < -0.45 && Math.abs(joy.x) < 0.55;
+    if (joyBrake) {
+      backward = true;
+    } else {
+      const camYaw = Math.atan2(state.x - camera.position.x, state.z - camera.position.z);
+      const target = camYaw + Math.atan2(-joy.x, joy.y);
+      const diff = Math.atan2(Math.sin(target - state.heading), Math.cos(target - state.heading));
+      joySteer = Math.max(-3.0, Math.min(3.0, diff * 4.5));
+      throttle = 0.35 + 0.65 * Math.min(1, (joyMag - 0.16) / 0.7);
+      forward = true;
+      left = joySteer > 0.5;
+      right = joySteer < -0.5;
+    }
+  }
+  if (joy.base) joy.base.classList.toggle('braking', joyBrake);
 
   // Run clock
   if (run.active && state.started) {
@@ -971,11 +1041,16 @@ function animate(now) {
     state.speed *= Math.pow(0.05, dt);
   } else if (state.started) {
     const turnSpeed = state.onGround ? 2.6 : 3.4;
-    if (left) state.heading += turnSpeed * dt;
-    if (right) state.heading -= turnSpeed * dt;
+    if (joySteer !== 0) state.heading += joySteer * dt;
+    else {
+      if (left) state.heading += turnSpeed * dt;
+      if (right) state.heading -= turnSpeed * dt;
+    }
 
     const maxSpeed = 24 * boost * (run.fire > 0 ? 1.15 : 1) * (game.padBoost > 0 ? 1.28 : 1);
-    if (forward) state.speed = Math.min(maxSpeed, state.speed + 28 * dt);
+    const cruise = maxSpeed * throttle;
+    if (forward && state.speed > cruise) state.speed = Math.max(cruise, state.speed * Math.pow(0.28, dt));
+    else if (forward) state.speed = Math.min(cruise, state.speed + 28 * dt);
     else if (backward) state.speed = Math.max(-10, state.speed - 24 * dt);
     else state.speed *= Math.pow(0.28, dt);
   }
