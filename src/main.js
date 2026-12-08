@@ -10,6 +10,11 @@ import { createStadiumArena } from './stadium.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { createProgression, priceOf, RUN_SECONDS, MEDALS } from './progression.js';
 import { createSparks } from './fx.js';
+import { createPickups, createRivals } from './arcade.js';
+import { createRace, DIFFICULTY, trackPoint } from './race.js';
+
+const PARK_HALF = 80; // half-width of the skateable plaza
+const WORLD_SCALE = PARK_HALF / 58;
 
 const canvas = document.getElementById('scene');
 let renderer = null;
@@ -48,11 +53,12 @@ dirLight.position.set(28, 46, 22);
 dirLight.castShadow = true;
 dirLight.shadow.mapSize.set(2048, 2048);
 dirLight.shadow.camera.near = 5;
-dirLight.shadow.camera.far = 190;
-dirLight.shadow.camera.left = -80;
-dirLight.shadow.camera.right = 80;
-dirLight.shadow.camera.top = 80;
-dirLight.shadow.camera.bottom = -80;
+dirLight.shadow.mapSize.set(4096, 4096);
+dirLight.shadow.camera.far = 190 * WORLD_SCALE;
+dirLight.shadow.camera.left = -80 * WORLD_SCALE;
+dirLight.shadow.camera.right = 80 * WORLD_SCALE;
+dirLight.shadow.camera.top = 80 * WORLD_SCALE;
+dirLight.shadow.camera.bottom = -80 * WORLD_SCALE;
 dirLight.shadow.bias = -0.0006;
 dirLight.shadow.normalBias = 0.05;
 
@@ -65,10 +71,10 @@ if (renderer) {
 }
 scene.add(dirLight);
 
-const park = createSkatepark();
+const park = createSkatepark(PARK_HALF);
 scene.add(park.group);
 
-const stadium = createStadiumArena(58);
+const stadium = createStadiumArena(PARK_HALF);
 scene.add(stadium.group);
 
 const globe = createSalesGlobe();
@@ -81,6 +87,10 @@ const ghosts = createGhostSkaters(scene);
 const audio = new SkateAudio();
 const progress = createProgression();
 const sparks = createSparks(scene);
+const pickups = createPickups(scene, park);
+const rivals = createRivals(ghosts.map((g) => g.name));
+const race = createRace({ scene, park, createSkaterMesh, labelsLayer: document.getElementById('labels-layer') });
+const game = { mode: 'tricks', difficulty: 'medium', laps: 3, padBoost: 0, lastRaceRows: '' };
 
 // Sky, day/night cycle, weather and the world outside the park
 const env = createEnvironment({
@@ -89,6 +99,7 @@ const env = createEnvironment({
   hemi,
   dirLight,
   parkHalf: 58,
+  worldScale: WORLD_SCALE,
   floorMaterial: park.floorMaterial,
   onThunder: () => audio.thunder(),
 });
@@ -144,10 +155,12 @@ const state = {
   displayScore: 0,
   stun: 0,
   shake: 0,
+  charging: false,
+  charge: 0,
 };
 
 // One timed run: score as much as possible before the clock runs out
-const run = { active: false, length: RUN_SECONDS, timeLeft: RUN_SECONDS, bestCombo: 0, tricks: 0, bails: 0, lastTick: 0, uses: {} };
+const run = { active: false, length: RUN_SECONDS, timeLeft: RUN_SECONDS, bestCombo: 0, tricks: 0, bails: 0, lastTick: 0, uses: {}, hype: 0, fire: 0, picked: 0, words: 0, rank: 5, elapsed: 0 };
 if (urlParams.has('run')) run.length = Math.max(5, parseFloat(urlParams.get('run')) || RUN_SECONDS);
 
 const camModes = ['Follow', 'Wide', 'Orbit', 'Scenic'];
@@ -189,6 +202,30 @@ const runTimerEl = document.getElementById('run-timer');
 const comboBarEl = document.getElementById('combo-bar-fill');
 const resultsOverlay = document.getElementById('results-overlay');
 const appEl = document.getElementById('app');
+const fireBarEl = document.getElementById('fire-bar-fill');
+const fireLabelEl = document.getElementById('fire-label');
+const letterEls = [...document.querySelectorAll('#letters-row span')];
+const rankListEl = document.getElementById('rank-list');
+let rankSignature = '';
+
+function renderStandings() {
+  const rows = [...rivals.list.map((r) => ({ name: r.name, score: r.score })), { name: 'YOU', score: state.score, me: true }];
+  rows.sort((a, b) => b.score - a.score || (a.me ? 1 : b.me ? -1 : 0));
+  const rank = rows.findIndex((r) => r.me) + 1;
+  const sig = rows.map((r) => `${r.name}:${r.score}`).join('|');
+  if (sig !== rankSignature) {
+    rankSignature = sig;
+    rankListEl.innerHTML = rows
+      .map((r, i) => `<li class="${r.me ? 'me' : ''}"><span>${i + 1}. ${r.name}</span><span>${r.score.toLocaleString()}</span></li>`)
+      .join('');
+  }
+  if (run.active && rank < run.rank) {
+    const passed = rows[rank];
+    audio.overtake();
+    showBanner(rank === 1 ? `1ST PLACE!` : `Passed ${passed.name} · ${rank}${['', 'st', 'nd', 'rd', 'th'][rank]}`, rank === 1 ? 'big' : '');
+  }
+  run.rank = rank;
+}
 
 function refreshCoins() {
   const coins = progress.save.coins;
@@ -259,7 +296,14 @@ refreshCoins();
 function openSkaters() {
   // Opening the picker abandons any run in progress
   run.active = false;
+  run.fire = 0;
+  race.stop();
+  raceHudEl.classList.add('hidden');
+  appEl.classList.remove('racing');
   state.started = false;
+  state.charging = false;
+  appEl.classList.remove('on-fire');
+  audio.stopMusic();
   resultsOverlay.classList.add('hidden');
   selectedCharNameEl.textContent = state.character;
   refreshCoins();
@@ -276,8 +320,176 @@ function formatTime(t) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
+const raceHudEl = document.getElementById('race-hud');
+const racePosEl = document.getElementById('race-pos');
+const raceLapEl = document.getElementById('race-lap');
+const raceTimeEl = document.getElementById('race-time');
+const raceCountEl = document.getElementById('race-count');
+const ORD = ['', '1st', '2nd', '3rd', '4th'];
+
+function formatRaceTime(t) {
+  if (t == null) return '—';
+  return `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+}
+
+const modeIntroEl = document.getElementById('mode-intro');
+const trickIntro = modeIntroEl.textContent;
+const raceIntro =
+  'Three laps of the plaza circuit against three NPC skaters. Hold Shift to push, hit the cyan boost pads, take the lane jumps and grab coins on the way. Finishing higher, on a harder difficulty, pays more.';
+
+function setMode(mode) {
+  game.mode = mode;
+  modeIntroEl.textContent = mode === 'race' ? raceIntro : trickIntro;
+  document.querySelectorAll('.mode-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+  document.getElementById('diff-row').classList.toggle('hidden', mode !== 'race');
+  document.getElementById('btn-drop-in').textContent = mode === 'race' ? `Start Race · ${DIFFICULTY[game.difficulty].label}` : 'Drop In';
+}
+
+document.querySelectorAll('.mode-btn').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
+document.querySelectorAll('.diff-btn').forEach((b) =>
+  b.addEventListener('click', () => {
+    game.difficulty = b.dataset.diff;
+    document.querySelectorAll('.diff-btn').forEach((o) => o.classList.toggle('active', o === b));
+    setMode('race');
+  })
+);
+
+// Deep links for testing: ?mode=race&diff=hard&laps=1
+if (urlParams.has('laps')) game.laps = Math.max(1, parseInt(urlParams.get('laps'), 10) || 3);
+if (DIFFICULTY[urlParams.get('diff')]) {
+  game.difficulty = urlParams.get('diff');
+  document.querySelectorAll('.diff-btn').forEach((o) => o.classList.toggle('active', o.dataset.diff === game.difficulty));
+}
+if (urlParams.get('mode') === 'race') setMode('race');
+if (urlParams.has('debug')) window.__game = { state, race, park, trackPoint };
+
+function flashCount(text) {
+  raceCountEl.textContent = text;
+  raceCountEl.classList.remove('show');
+  void raceCountEl.offsetWidth;
+  raceCountEl.classList.add('show');
+}
+
+/** Fills and opens the shared results card. */
+function showResults(cfg) {
+  document.getElementById('res-title').textContent = cfg.title;
+  const medalEl = document.getElementById('res-medal');
+  medalEl.dataset.medal = cfg.medal || 'none';
+  medalEl.textContent = cfg.medalLabel;
+  medalEl.style.animation = 'none';
+  void medalEl.offsetWidth;
+  medalEl.style.animation = '';
+  document.getElementById('res-score').textContent = cfg.headline;
+  document.getElementById('res-flag').textContent = cfg.flag || '';
+  document.getElementById('res-grid').innerHTML = cfg.cells.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('');
+  document.getElementById('res-coins').textContent = cfg.coins;
+  document.getElementById('res-coins-detail').textContent = cfg.coinsDetail || '';
+  document.getElementById('res-next').textContent = cfg.next || '';
+  const fillEl = document.getElementById('res-progress-fill');
+  fillEl.style.width = '0%';
+  requestAnimationFrame(() => (fillEl.style.width = `${Math.round((cfg.progress ?? 0) * 100)}%`));
+
+  const unlockEl = document.getElementById('res-unlock');
+  const nu = progress.nextUnlock();
+  if (!nu) {
+    unlockEl.textContent = 'Every skater unlocked.';
+    unlockEl.classList.remove('ready');
+  } else if (progress.save.coins >= nu.price) {
+    unlockEl.textContent = `You can afford a new skater: ${nu.name} (${nu.price})`;
+    unlockEl.classList.add('ready');
+  } else {
+    unlockEl.textContent = `${nu.price - progress.save.coins} coins to the next skater`;
+    unlockEl.classList.remove('ready');
+  }
+  document.getElementById('btn-retry').textContent = game.mode === 'race' ? 'Race Again (Enter)' : 'Run It Back (Enter)';
+  refreshCoins();
+  resultsOverlay.classList.remove('hidden');
+}
+
+function startGame() {
+  if (game.mode === 'race') startRace();
+  else startRun();
+}
+
+function startRace() {
+  audio.unlock();
+  startOverlay.classList.add('hidden');
+  resultsOverlay.classList.add('hidden');
+  run.active = false;
+  run.fire = 0;
+  run.hype = 0;
+  run.picked = 0;
+  appEl.classList.remove('on-fire');
+  appEl.classList.add('racing');
+  resetSkater();
+  const pose = race.begin(game.difficulty, game.laps);
+  state.x = pose.x;
+  state.z = pose.z;
+  state.heading = pose.heading;
+  state.score = 0;
+  state.displayScore = 0;
+  state.comboScore = 0;
+  state.comboMult = 0;
+  state.comboTricks = [];
+  state.charging = false;
+  game.padBoost = 0;
+  game.lastRaceRows = '';
+  scoreEl.textContent = '0';
+  updateComboHud();
+  pickups.reset();
+  raceHudEl.classList.remove('hidden');
+  runTimerEl.classList.remove('low');
+  state.camMode = 0;
+  camLabelEl.textContent = camModes[0];
+  state.started = true;
+  audio.startMusic();
+  audio.setMusicLevel(1);
+}
+
+function endRace(info) {
+  const place = info.dnf ? 4 : info.place;
+  const cfg = DIFFICULTY[race.difficulty];
+  const prize = cfg.prize[place - 1];
+  const coins = prize + run.picked;
+  const res = progress.finishRace(race.difficulty, coins, info.dnf ? null : info.finishTime);
+  race.stop();
+  state.started = false;
+  state.charging = false;
+  keys.clear();
+  audio.stopMusic();
+  audio.fanfare(4 - place);
+  if (coins > 0) setTimeout(() => audio.coin(), 500);
+  raceHudEl.classList.add('hidden');
+  appEl.classList.remove('racing');
+  showResults({
+    title: `RACE OVER · ${cfg.label.toUpperCase()}`,
+    medal: ['gold', 'silver', 'bronze', 'none'][place - 1],
+    medalLabel: info.dnf ? 'DNF' : ORD[place],
+    headline: info.dnf ? 'Did not finish' : formatRaceTime(info.finishTime),
+    flag: res.newBest ? `NEW BEST TIME ON ${cfg.label.toUpperCase()}` : place === 1 ? 'WINNER' : '',
+    cells: [
+      ['Finished', `${ORD[place]} of 4`],
+      ['Best lap', formatRaceTime(info.bestLap)],
+      ['Best time', formatRaceTime(res.best)],
+      ['Coins grabbed', run.picked],
+    ],
+    coins,
+    coinsDetail: `(${prize} prize${run.picked ? ` + ${run.picked} grabbed` : ''})`,
+    next:
+      place === 1
+        ? race.difficulty === 'hard'
+          ? 'You beat the fastest crew. Now go for a better time.'
+          : `Won on ${cfg.label}. Try ${race.difficulty === 'easy' ? 'Medium' : 'Hard'} for a bigger prize.`
+        : `Win pays ${cfg.prize[0]} coins on ${cfg.label}.`,
+    progress: (4 - place) / 3,
+  });
+}
+
 function startRun() {
   audio.unlock();
+  race.stop();
+  raceHudEl.classList.add('hidden');
+  appEl.classList.remove('racing');
   startOverlay.classList.add('hidden');
   resultsOverlay.classList.add('hidden');
   resetSkater();
@@ -297,6 +509,21 @@ function startRun() {
   run.bails = 0;
   run.uses = {};
   run.lastTick = 0;
+  run.hype = 0;
+  run.fire = 0;
+  run.picked = 0;
+  run.words = 0;
+  run.elapsed = 0;
+  run.rank = 5;
+  state.charging = false;
+  state.charge = 0;
+  pickups.reset();
+  rivals.reset();
+  rankSignature = '';
+  letterEls.forEach((el) => el.classList.remove('got'));
+  appEl.classList.remove('on-fire');
+  audio.startMusic();
+  audio.setMusicLevel(0);
   runTimerEl.classList.remove('low');
   runTimerEl.textContent = formatTime(run.timeLeft);
   state.started = true;
@@ -305,62 +532,46 @@ function startRun() {
 
 function endRun() {
   bankCombo(true);
+  rivals.update(1);
+  renderStandings();
   run.active = false;
+  run.fire = 0;
   state.started = false;
+  state.charging = false;
   keys.clear();
-  const res = progress.finishRun(state.score, run.bestCombo);
+  appEl.classList.remove('on-fire');
+  audio.stopMusic();
+  const rankBonus = run.rank === 1 ? 40 : run.rank === 2 ? 15 : 0;
+  const res = progress.finishRun(state.score, run.bestCombo, run.picked + rankBonus);
   const tier = res.medal ? 3 - MEDALS.indexOf(res.medal) : 0;
   audio.fanfare(tier);
   if (res.coins > 0) setTimeout(() => audio.coin(), 500);
 
-  const medalEl = document.getElementById('res-medal');
-  medalEl.dataset.medal = res.medal ? res.medal.id : 'none';
-  medalEl.textContent = res.medal ? res.medal.label : 'No medal';
-  medalEl.style.animation = 'none';
-  void medalEl.offsetWidth;
-  medalEl.style.animation = '';
-  document.getElementById('res-score').textContent = state.score.toLocaleString();
-  document.getElementById('res-flag').textContent = res.newBest ? 'NEW PERSONAL BEST' : '';
-  document.getElementById('res-combo').textContent = run.bestCombo.toLocaleString();
-  document.getElementById('res-tricks').textContent = run.tricks;
-  document.getElementById('res-bails').textContent = run.bails;
-  document.getElementById('res-best').textContent = progress.save.best.toLocaleString();
-  document.getElementById('res-coins').textContent = res.coins;
-  document.getElementById('res-coins-detail').textContent = res.bonus ? `(${res.base} score + ${res.bonus} bonus)` : '';
-
-  const nextEl = document.getElementById('res-next');
-  const fillEl = document.getElementById('res-progress-fill');
-  fillEl.style.width = '0%';
-  if (res.next) {
-    const floor = res.medal ? res.medal.score : 0;
-    nextEl.textContent = `${(res.next.score - state.score).toLocaleString()} more for ${res.next.label}`;
-    requestAnimationFrame(() => {
-      fillEl.style.width = `${Math.round(((state.score - floor) / (res.next.score - floor)) * 100)}%`;
-    });
-  } else {
-    nextEl.textContent = 'Gold. Now beat your own best.';
-    requestAnimationFrame(() => (fillEl.style.width = '100%'));
-  }
-
-  const unlockEl = document.getElementById('res-unlock');
-  const nu = progress.nextUnlock();
-  if (!nu) {
-    unlockEl.textContent = 'Every skater unlocked.';
-    unlockEl.classList.remove('ready');
-  } else if (progress.save.coins >= nu.price) {
-    unlockEl.textContent = `You can afford a new skater: ${nu.name} (${nu.price})`;
-    unlockEl.classList.add('ready');
-  } else {
-    unlockEl.textContent = `${nu.price - progress.save.coins} coins to the next skater`;
-    unlockEl.classList.remove('ready');
-  }
-  refreshCoins();
-  resultsOverlay.classList.remove('hidden');
+  const floor = res.medal ? res.medal.score : 0;
+  showResults({
+    title: "TIME'S UP",
+    medal: res.medal ? res.medal.id : 'none',
+    medalLabel: res.medal ? res.medal.label : 'No medal',
+    headline: state.score.toLocaleString(),
+    flag: res.newBest ? 'NEW PERSONAL BEST' : '',
+    cells: [
+      ['Best combo', run.bestCombo.toLocaleString()],
+      ['Tricks landed', run.tricks],
+      ['Bails', run.bails],
+      ['Personal best', progress.save.best.toLocaleString()],
+      ['Finished', `${run.rank} of ${rivals.list.length + 1}`],
+      ['Coins grabbed', run.picked],
+    ],
+    coins: res.coins,
+    coinsDetail: res.bonus ? `(${res.base} score + ${res.bonus} bonus)` : '',
+    next: res.next ? `${(res.next.score - state.score).toLocaleString()} more for ${res.next.label}` : 'Gold. Now beat your own best.',
+    progress: res.next ? (state.score - floor) / (res.next.score - floor) : 1,
+  });
 }
 
 document.getElementById('btn-retry').addEventListener('click', (e) => {
   e.currentTarget.blur();
-  startRun();
+  startGame();
 });
 document.getElementById('btn-skaters').addEventListener('click', (e) => {
   e.currentTarget.blur();
@@ -390,7 +601,7 @@ function addTrick(name, basePts) {
   audio.trick(state.comboMult - 1);
   showBanner(`${name} +${pts}`);
   updateComboHud();
-  if (name === 'Ollie') completeQuest('ollie');
+  if (name === 'Ollie' || name === 'Big Ollie') completeQuest('ollie');
   if (name === 'Kickflip' || name === 'Heelflip') completeQuest('flip');
   if (name === '50-50 Grind') completeQuest('grind');
 }
@@ -408,6 +619,7 @@ function bail() {
   state.stun = 0.7;
   state.shake = 0.7;
   run.bails += 1;
+  if (run.fire <= 0) run.hype = Math.max(0, run.hype - 0.3);
   audio.bail();
   sparks.burst(state.x, state.y, state.z, 26, 0xff5a5a, 6);
   showBanner(lost > 0 ? `BAILED  −${lost.toLocaleString()}` : 'BAILED', 'bail');
@@ -419,9 +631,21 @@ function bail() {
 
 function bankCombo(silent = false) {
   if (state.comboMult > 0) {
-    const total = state.comboScore * state.comboMult;
+    const onFire = run.fire > 0;
+    const total = state.comboScore * state.comboMult * (onFire ? 2 : 1);
     state.score += total;
     run.bestCombo = Math.max(run.bestCombo, total);
+    // Banking fills the hype bar; a full bar sets you On Fire for double points
+    if (run.active && !onFire && !silent) {
+      run.hype += total / 7000 + 0.04;
+      if (run.hype >= 1) {
+        run.hype = 1;
+        run.fire = 10;
+        appEl.classList.add('on-fire');
+        audio.fire();
+        setTimeout(() => showBanner('ON FIRE!  ×2 POINTS', 'big'), 700);
+      }
+    }
     if (state.score >= 1000) completeQuest('score');
     const size = Math.min(1, total / 6000);
     if (!silent) {
@@ -433,7 +657,7 @@ function bankCombo(silent = false) {
       scoreEl.classList.add('pop');
     }
     showBanner(
-      `${state.comboTricks.slice(-4).join(' + ')} ×${state.comboMult} (+${total.toLocaleString()})`,
+      `${state.comboTricks.slice(-4).join(' + ')} ×${state.comboMult}${onFire ? ' ×2' : ''} (+${total.toLocaleString()})`,
       total >= 3000 ? 'big' : ''
     );
     state.comboScore = 0;
@@ -454,14 +678,29 @@ function updateComboHud() {
   }
 }
 
-function triggerOllie() {
+// Hold to crouch, release to pop: a longer hold jumps higher, leaving room for more flips
+function startOllieCharge() {
   audio.unlock();
   if (!state.started || state.stun > 0) return;
   if (state.onGround || state.grinding) {
-    state.vy = state.grinding ? 11.5 : 11.0;
-    state.onGround = false;
-    state.grinding = false;
-    audio.pop();
+    state.charging = true;
+    state.charge = 0;
+  }
+}
+
+function releaseOllie() {
+  if (!state.charging) return;
+  state.charging = false;
+  if (!state.started || state.stun > 0 || !(state.onGround || state.grinding)) return;
+  const power = state.charge;
+  state.vy = (state.grinding ? 11.5 : 11.0) + power * 4.5;
+  state.onGround = false;
+  state.grinding = false;
+  audio.pop();
+  if (power > 0.85) {
+    sparks.burst(state.x, state.y, state.z, 14, 0x8fd3ff, 4);
+    addTrick('Big Ollie', 180);
+  } else {
     addTrick('Ollie', 100);
   }
 }
@@ -511,12 +750,17 @@ window.addEventListener('keydown', (e) => {
   keys.add(e.code);
   if (!state.started && (e.code === 'Space' || e.code === 'Enter')) {
     e.preventDefault();
-    startRun();
+    startGame();
     return;
   }
+  if (!state.started && e.code === 'KeyG') {
+    setMode(game.mode === 'race' ? 'tricks' : 'race');
+    return;
+  }
+  if (e.repeat) return;
   if (e.code === 'Space') {
     e.preventDefault();
-    triggerOllie();
+    startOllieCharge();
   } else if (e.code === 'KeyJ' || e.code === 'Digit1') {
     triggerFlip('kickflip');
   } else if (e.code === 'KeyK' || e.code === 'Digit2') {
@@ -537,11 +781,14 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-window.addEventListener('keyup', (e) => keys.delete(e.code));
+window.addEventListener('keyup', (e) => {
+  keys.delete(e.code);
+  if (e.code === 'Space') releaseOllie();
+});
 
 document.getElementById('btn-drop-in').addEventListener('click', (e) => {
   e.currentTarget.blur();
-  startRun();
+  startGame();
 });
 
 document.getElementById('btn-camera').addEventListener('click', (e) => {
@@ -588,9 +835,13 @@ document.querySelectorAll('.touch-trick').forEach((btn) => {
   btn.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     const act = btn.dataset.action;
-    if (act === 'ollie') triggerOllie();
+    if (act === 'ollie') startOllieCharge();
     else triggerFlip(act);
   });
+  if (btn.dataset.action === 'ollie') {
+    btn.addEventListener('pointerup', releaseOllie);
+    btn.addEventListener('pointercancel', releaseOllie);
+  }
 });
 
 window.addEventListener('resize', () => {
@@ -643,6 +894,48 @@ function animate(now) {
     if (run.timeLeft <= 0) endRun();
   }
 
+  // Race: countdown, laps, positions, boost pads
+  game.padBoost = Math.max(0, game.padBoost - dt);
+  if (race.active) {
+    const info = race.update(dt, elapsed, state.x, state.z, camera, !!renderer);
+    if (info.locked) state.stun = Math.max(state.stun, 0.05);
+    for (const ev of info.events) {
+      if (ev.type === 'count') {
+        flashCount(ev.n === 0 ? 'GO!' : String(ev.n));
+        if (ev.n === 0) audio.fire();
+        else audio.tick();
+      } else if (ev.type === 'lap') {
+        showBanner(ev.final ? `FINAL LAP · ${formatRaceTime(ev.lapTime)}` : `LAP ${ev.lap}/${info.laps} · ${formatRaceTime(ev.lapTime)}`, 'big');
+        audio.letter(false);
+        if (ev.final) audio.setMusicLevel(2);
+      } else if (ev.type === 'pad') {
+        game.padBoost = 2.2;
+        state.speed = Math.max(state.speed, 34);
+        state.shake = Math.max(state.shake, 0.2);
+        audio.pickup(8);
+        sparks.burst(state.x, state.y, state.z, 18, 0x5ff4ff, 6);
+      }
+    }
+    if (info.wrongWay) showBanner('WRONG WAY', 'bail');
+    const posLabel = ORD[info.place];
+    if (racePosEl.textContent !== posLabel) {
+      if (racePosEl.textContent && info.phase === 'racing' && ORD.indexOf(posLabel) < ORD.indexOf(racePosEl.textContent)) audio.overtake();
+      racePosEl.textContent = posLabel;
+      racePosEl.classList.toggle('first', info.place === 1);
+    }
+    raceLapEl.textContent = `Lap ${info.lap}/${info.laps}`;
+    raceTimeEl.textContent = formatRaceTime(info.time);
+    runTimerEl.textContent = formatRaceTime(info.time);
+    const sig = info.rows.map((r) => r.name + r.lap).join('|');
+    if (sig !== game.lastRaceRows) {
+      game.lastRaceRows = sig;
+      rankListEl.innerHTML = info.rows
+        .map((r, i) => `<li class="${r.me ? 'me' : ''}"><span>${i + 1}. ${r.name}</span><span>${r.done != null ? 'FIN' : `L${r.lap}`}</span></li>`)
+        .join('');
+    }
+    if (info.phase === 'done') endRace(info);
+  }
+
   state.stun = Math.max(0, state.stun - dt);
   if (state.started && state.stun > 0) {
     state.speed *= Math.pow(0.05, dt);
@@ -651,7 +944,7 @@ function animate(now) {
     if (left) state.heading += turnSpeed * dt;
     if (right) state.heading -= turnSpeed * dt;
 
-    const maxSpeed = 24 * boost;
+    const maxSpeed = 24 * boost * (run.fire > 0 ? 1.15 : 1) * (game.padBoost > 0 ? 1.28 : 1);
     if (forward) state.speed = Math.min(maxSpeed, state.speed + 28 * dt);
     else if (backward) state.speed = Math.max(-10, state.speed - 24 * dt);
     else state.speed *= Math.pow(0.28, dt);
@@ -755,6 +1048,66 @@ function animate(now) {
     scoreEl.textContent = Math.round(state.displayScore).toLocaleString();
   }
   comboBarEl.style.width = `${state.comboMult > 0 ? Math.max(0, Math.min(1, state.comboTimer / 2)) * 100 : 0}%`;
+
+  // Ollie charge: crouch the sprite while Space is held
+  if (state.charging) {
+    if (!(state.onGround || state.grinding)) state.charging = false;
+    else state.charge = Math.min(1, state.charge + dt / 0.55);
+  }
+  const crouch = state.charging ? state.charge : 0;
+  player.sprite.scale.y = 2.05 * (1 - 0.24 * crouch);
+  player.sprite.position.y = 1.02 - 0.24 * crouch;
+
+  // Coins and letters
+  for (const ev of pickups.update(dt, elapsed, state.x, state.y, state.z, (run.active || race.active) && state.started)) {
+    if (ev.type === 'coin') {
+      run.picked += 1;
+      state.score += 50;
+      audio.pickup(ev.streak);
+      sparks.burst(ev.x, ev.y, ev.z, 8, 0xffd166, 4);
+      if (state.comboMult > 0) state.comboTimer = Math.max(state.comboTimer, 1.2);
+    } else {
+      const idx = pickups.word.indexOf(ev.ch);
+      letterEls[idx].classList.add('got');
+      state.score += 500;
+      audio.letter(ev.complete);
+      sparks.burst(ev.x, ev.y, ev.z, 30, 0xffb703, 7);
+      state.shake = Math.max(state.shake, 0.25);
+      if (ev.complete) {
+        run.words += 1;
+        state.score += 5000;
+        run.timeLeft += 15;
+        run.picked += 25;
+        runTimerEl.classList.remove('low');
+        showBanner('S-K-A-T-E!  +5,000  +15s  +25 coins', 'big');
+        setTimeout(() => letterEls.forEach((el) => el.classList.remove('got')), 900);
+      } else {
+        showBanner(`Letter ${ev.ch}  +500`);
+      }
+    }
+  }
+
+  // Hype meter and On Fire
+  if (run.active && state.started) {
+    if (run.fire > 0) {
+      run.fire -= dt;
+      run.hype = Math.max(0, run.fire / 10);
+      if (Math.random() < dt * 30) sparks.burst(state.x, state.y + 0.3, state.z, 1, 0xff7a1f, 2.5);
+      if (run.fire <= 0) {
+        run.hype = 0;
+        appEl.classList.remove('on-fire');
+      }
+    } else {
+      run.hype = Math.max(0, run.hype - dt * 0.012);
+    }
+    audio.setMusicLevel(run.fire > 0 ? 2 : state.comboMult >= 2 || run.hype > 0.5 ? 1 : 0);
+    run.elapsed += dt;
+    rivals.update(Math.min(1, run.elapsed / Math.max(1, run.elapsed + run.timeLeft)));
+    renderStandings();
+  }
+  fireBarEl.style.width = `${run.hype * 100}%`;
+  const fl = run.fire > 0 ? 'ON FIRE ×2' : 'HYPE';
+  if (fireLabelEl.textContent !== fl) fireLabelEl.textContent = fl;
   sparks.update(dt);
   let targetPitch = 0;
   let rampClearance = 0;
@@ -778,6 +1131,12 @@ function animate(now) {
 
   // Update AI ghost skaters & their floating tags
   for (const g of ghosts) {
+    // the cruising skaters step aside while a race is on
+    g.mesh.root.visible = !race.active;
+    if (race.active) {
+      g.tag.style.display = 'none';
+      continue;
+    }
     const angle = elapsed * g.speed + g.phase;
     const gx = Math.cos(angle) * g.radius;
     const gz = Math.sin(angle) * g.radius;
@@ -811,7 +1170,7 @@ function animate(now) {
     const desiredX = state.x - Math.sin(state.heading) * camDist;
     const desiredZ = state.z - Math.cos(state.heading) * camDist;
     // keep the chase camera on the park side of the hoardings and grandstands
-    const camLimit = 56.6;
+    const camLimit = park.parkHalf + 0.8;
     camera.position.lerp(
       new THREE.Vector3(
         Math.max(-camLimit, Math.min(camLimit, desiredX)),
@@ -823,7 +1182,7 @@ function animate(now) {
     camera.lookAt(state.x, state.y + 1.8, state.z);
   } else if (state.camMode === 1) {
     // Wide Park
-    camera.position.lerp(new THREE.Vector3(state.x * 0.45, 22, state.z * 0.45 + 32), Math.min(1, dt * 4));
+    camera.position.lerp(new THREE.Vector3(state.x * 0.45, 30, state.z * 0.45 + 44), Math.min(1, dt * 4));
     camera.lookAt(0, 3, 0);
   } else if (state.camMode === 2) {
     // Globe Orbit
@@ -833,8 +1192,11 @@ function animate(now) {
   } else {
     // Scenic: slow drone sweep over the stadium, river and bridges
     const sa = 1.1 + Math.sin(elapsed * 0.07) * 1.25;
-    camera.position.lerp(new THREE.Vector3(Math.cos(sa) * 150, 64, Math.sin(sa) * 150), Math.min(1, dt * 2));
-    camera.lookAt(0, 4, -45);
+    camera.position.lerp(
+      new THREE.Vector3(Math.cos(sa) * 150 * WORLD_SCALE, 64 * WORLD_SCALE, Math.sin(sa) * 150 * WORLD_SCALE),
+      Math.min(1, dt * 2)
+    );
+    camera.lookAt(0, 4, -45 * WORLD_SCALE);
   }
 
   if (state.shake > 0.001) {

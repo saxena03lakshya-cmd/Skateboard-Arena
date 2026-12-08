@@ -672,7 +672,7 @@ body,
 }
 
 .trick-banner.big {
-  transform: translateX(-50%) scale(1.25);
+  transform: translateX(-50%) scale(1.12);
 }
 
 #app.hit-flash::after {
@@ -902,4 +902,292 @@ body,
 
 .ghost-btn:hover {
   border-color: var(--accent);
+}
+
+
+/* ---------- Hype meter, letters, standings ---------- */
+.fire-row {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fire-label {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.fire-bar {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.fire-bar-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #ffb703, #ff5a1f);
+}
+
+#app.on-fire .fire-label {
+  color: #ff8a3d;
+  animation: timer-pulse 0.35s infinite alternate;
+}
+
+#app.on-fire .score-card {
+  border-color: rgba(255, 120, 40, 0.9);
+  box-shadow: 0 0 34px rgba(255, 110, 30, 0.55);
+}
+
+#app.on-fire::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+  box-shadow: inset 0 0 140px rgba(255, 110, 30, 0.5);
+  animation: fire-edge 0.6s infinite alternate;
+}
+
+@keyframes fire-edge {
+  to {
+    box-shadow: inset 0 0 200px rgba(255, 160, 40, 0.65);
+  }
+}
+
+.letters-row {
+  margin-top: 6px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.letters-row span {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.06);
+  transition: transform 0.2s, background 0.2s, color 0.2s;
+}
+
+.letters-row span.got {
+  color: #3a1d00;
+  background: #ffd166;
+  transform: scale(1.15);
+}
+
+.rank-card {
+  position: fixed;
+  left: 16px;
+  top: 124px;
+  width: 190px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
+  z-index: 9;
+  pointer-events: none;
+}
+
+.rank-title {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+.rank-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+}
+
+.rank-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+
+.rank-list li.me {
+  color: #091104;
+  font-weight: 700;
+  background: linear-gradient(135deg, var(--accent-bright), var(--accent));
+}
+
+.res-grid {
+  grid-template-columns: 1fr 1fr;
+}
+
+@media (max-width: 768px) {
+  .rank-card {
+    display: none;
+  }
+}
+
+
+/* ---------- Mode select and race HUD ---------- */
+.mode-row,
+.diff-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.diff-row {
+  align-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.diff-row.hidden,
+.race-hud.hidden {
+  display: none;
+}
+
+.diff-row span {
+  margin-right: auto;
+}
+
+.mode-btn,
+.diff-btn {
+  flex: 1;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.diff-btn {
+  flex: 0 0 auto;
+  padding: 7px 12px;
+  font-size: 12px;
+}
+
+.mode-btn.active,
+.diff-btn.active {
+  border-color: var(--accent-bright);
+  background: rgba(149, 191, 71, 0.22);
+  color: var(--accent-bright);
+}
+
+.diff-btn[data-diff='hard'].active {
+  border-color: #ff6b6b;
+  background: rgba(255, 107, 107, 0.18);
+  color: #ff8c8c;
+}
+
+.race-hud {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 18px;
+  border-radius: 14px;
+  background: var(--surface);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
+  z-index: 11;
+  pointer-events: none;
+}
+
+.race-pos {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--accent-bright);
+}
+
+.race-pos.first {
+  color: #ffd166;
+}
+
+.race-meta {
+  display: flex;
+  flex-direction: column;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.race-meta span:last-child {
+  color: var(--muted);
+}
+
+.race-count {
+  position: fixed;
+  left: 50%;
+  top: 34%;
+  transform: translate(-50%, -50%);
+  font-size: 150px;
+  font-weight: 900;
+  color: #fff;
+  text-shadow: 0 6px 0 #1b2436, 0 0 40px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+  z-index: 12;
+  opacity: 0;
+}
+
+.race-count.show {
+  animation: count-pop 0.9s ease-out forwards;
+}
+
+@keyframes count-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(2.2);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.8);
+  }
+}
+
+.racer-tag {
+  border-color: rgba(255, 209, 102, 0.6);
+}
+
+#app.racing .fire-row,
+#app.racing .letters-row,
+#app.racing .combo-row,
+#app.racing .combo-bar,
+#app.racing .receipt-card {
+  display: none;
 }

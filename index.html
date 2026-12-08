@@ -54,6 +54,13 @@
               <span class="combo-mult" id="combo-mult"></span>
             </div>
             <div class="combo-bar"><div class="combo-bar-fill" id="combo-bar-fill"></div></div>
+            <div class="fire-row">
+              <span class="fire-label" id="fire-label">HYPE</span>
+              <div class="fire-bar"><div class="fire-bar-fill" id="fire-bar-fill"></div></div>
+            </div>
+            <div class="letters-row" id="letters-row">
+              <span>S</span><span>K</span><span>A</span><span>T</span><span>E</span>
+            </div>
           </div>
 
           <div class="hud-actions">
@@ -96,6 +103,19 @@
         <div class="receipt-footer">THANK YOU FOR SHREDDING</div>
       </aside>
 
+      <!-- Live standings against the AI skaters -->
+      <aside class="rank-card" id="rank-card" aria-label="Live standings">
+        <div class="rank-title">LIVE STANDINGS</div>
+        <ol class="rank-list" id="rank-list"></ol>
+      </aside>
+
+      <!-- Race HUD -->
+      <div class="race-hud hidden" id="race-hud">
+        <div class="race-pos" id="race-pos">4th</div>
+        <div class="race-meta"><span id="race-lap">Lap 1/3</span><span id="race-time">0:00.0</span></div>
+      </div>
+      <div class="race-count" id="race-count"></div>
+
       <!-- Trick Toast -->
       <div class="trick-banner" id="trick-banner" aria-live="polite"></div>
 
@@ -105,11 +125,12 @@
       <!-- Desktop Controls Bar -->
       <footer class="controls-bar" id="controls-bar">
         <span><kbd>WASD</kbd> / <kbd>Arrows</kbd> Ride</span>
-        <span><kbd>Space</kbd> Ollie</span>
+        <span><kbd>Space</kbd> Ollie (hold to charge)</span>
         <span><kbd>J</kbd> Kickflip</span>
         <span><kbd>K</kbd> Heelflip</span>
         <span><kbd>L</kbd> Shuvit</span>
         <span><kbd>Shift</kbd> Boost</span>
+        <span><kbd>G</kbd> Race / Tricks</span>
         <span><kbd>C</kbd> Camera</span>
         <span><kbd>V</kbd> Weather</span>
         <span><kbd>T</kbd> Time</span>
@@ -141,10 +162,21 @@
             SKATE ARENA · PIXEL PLAZA
           </div>
           <h1>PIXEL PLAZA <span class="accent">SKATE</span></h1>
-          <p>
+          <p id="mode-intro">
             You get 90 seconds. Chain tricks to build a multiplier, land clean to bank it, and earn coins to unlock
-            every skater. Land mid-flip and the whole combo is gone, and repeated tricks pay less each time.
+            every skater. Grab coins and the S-K-A-T-E letters, fill the hype bar to go On Fire for double points, and
+            beat the other skaters on the live standings. Land mid-flip and the whole combo is gone.
           </p>
+          <div class="mode-row" id="mode-row">
+            <button class="mode-btn active" data-mode="tricks" type="button">Trick Run</button>
+            <button class="mode-btn" data-mode="race" type="button">Race</button>
+          </div>
+          <div class="diff-row hidden" id="diff-row">
+            <span>NPC difficulty</span>
+            <button class="diff-btn" data-diff="easy" type="button">Easy</button>
+            <button class="diff-btn active" data-diff="medium" type="button">Medium</button>
+            <button class="diff-btn" data-diff="hard" type="button">Hard</button>
+          </div>
           <div class="char-picker-header">
             <span>Choose Character · <span class="coin-chip"><span class="coin-dot"></span><span id="picker-coins">0</span></span></span>
             <span class="char-selected-name" id="selected-char-name">Baggy</span>
@@ -157,16 +189,11 @@
     <!-- End-of-run results -->
       <div class="overlay hidden" id="results-overlay">
         <div class="overlay-card results-card">
-          <div class="overlay-badge">TIME'S UP</div>
+          <div class="overlay-badge" id="res-title">TIME'S UP</div>
           <div class="medal" id="res-medal" data-medal="none">—</div>
           <div class="res-score" id="res-score">0</div>
           <div class="res-flag" id="res-flag"></div>
-          <div class="res-grid">
-            <div><span>Best combo</span><b id="res-combo">0</b></div>
-            <div><span>Tricks landed</span><b id="res-tricks">0</b></div>
-            <div><span>Bails</span><b id="res-bails">0</b></div>
-            <div><span>Personal best</span><b id="res-best">0</b></div>
-          </div>
+          <div class="res-grid" id="res-grid"></div>
           <div class="res-coins"><span class="coin-dot"></span>+<span id="res-coins">0</span> coins <small id="res-coins-detail"></small></div>
           <div class="res-next" id="res-next"></div>
           <div class="res-progress"><div class="res-progress-fill" id="res-progress-fill"></div></div>

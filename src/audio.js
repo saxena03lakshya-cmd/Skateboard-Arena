@@ -123,6 +123,71 @@ export class SkateAudio {
     osc.stop(t + dur + 0.02);
   }
 
+  /** Coin pickup; pitch climbs with the streak. */
+  pickup(streak = 1) {
+    if (!this.enabled || !this.ctx) return;
+    const f = 880 * Math.pow(1.0595, Math.min(streak - 1, 12));
+    this.tone(f, 0, 0.07, 0.07, 'square');
+    this.tone(f * 1.5, 0.05, 0.12, 0.07, 'square');
+  }
+
+  letter(complete = false) {
+    if (!this.enabled || !this.ctx) return;
+    const notes = complete ? [523, 659, 784, 1047, 1319] : [784, 1175];
+    notes.forEach((f, i) => this.tone(f, i * 0.09, 0.28, 0.11, 'triangle'));
+  }
+
+  fire() {
+    if (!this.enabled || !this.ctx) return;
+    this.tone(196, 0, 0.5, 0.14, 'sawtooth', 784);
+    this.tone(392, 0.25, 0.4, 0.12, 'square', 1568);
+  }
+
+  overtake() {
+    if (!this.enabled || !this.ctx) return;
+    this.tone(660, 0, 0.1, 0.1, 'triangle');
+    this.tone(990, 0.09, 0.2, 0.1, 'triangle');
+  }
+
+  /**
+   * Backing beat for a run. Layers come in with intensity:
+   * 0 kick + hat, 1 adds bass, 2 adds an arpeggio (On Fire).
+   */
+  startMusic() {
+    if (!this.ctx || this.musicTimer) return;
+    this.musicStep = 0;
+    this.musicNext = this.ctx.currentTime + 0.08;
+    this.musicLevel = 0;
+    const stepDur = 60 / 126 / 4;
+    const bass = [55, 55, 65.4, 55, 73.4, 55, 65.4, 82.4];
+    const arp = [440, 523, 659, 784, 659, 523, 880, 659];
+    this.musicTimer = setInterval(() => {
+      if (!this.ctx) return;
+      while (this.musicNext < this.ctx.currentTime + 0.15) {
+        const st = this.musicStep % 16;
+        const at = this.musicNext - this.ctx.currentTime;
+        if (this.enabled && at >= 0) {
+          if (st % 4 === 0) this.tone(150, at, 0.16, 0.16, 'sine', 42);
+          if (st % 4 === 2) this.tone(6200, at, 0.03, 0.018, 'square');
+          if (this.musicLevel >= 1 && st % 2 === 0) this.tone(bass[(this.musicStep >> 1) % 8], at, 0.2, 0.07, 'sawtooth');
+          if (this.musicLevel >= 1 && st % 8 === 4) this.tone(1800, at, 0.09, 0.03, 'triangle', 300);
+          if (this.musicLevel >= 2) this.tone(arp[this.musicStep % 8], at, 0.1, 0.035, 'square');
+        }
+        this.musicStep += 1;
+        this.musicNext += stepDur;
+      }
+    }, 50);
+  }
+
+  setMusicLevel(level) {
+    this.musicLevel = level;
+  }
+
+  stopMusic() {
+    clearInterval(this.musicTimer);
+    this.musicTimer = null;
+  }
+
   bail() {
     if (!this.enabled || !this.ctx) return;
     this.tone(220, 0, 0.35, 0.2, 'sawtooth', 55);

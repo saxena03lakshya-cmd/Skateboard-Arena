@@ -369,7 +369,7 @@ export function createStadiumArena(parkHalf = 58) {
   const RISE = 0.75;
   const RUN = 1.5;
   const BASE = 2.2;
-  const LEN = 110;
+  const LEN = parkHalf * 2 - 6;
   const flags = [];
 
   const sides = [
@@ -573,8 +573,8 @@ export function createStadiumArena(parkHalf = 58) {
 
   // Angled Arena Stat Boards framing the waterfront promenade
   const statBoards = [
-    { x: 26, z: -58.5, rotY: -0.36, tex: makeStatBoardTexture('REPLAY', 'TRICKS\nPER MINUTE\nAT THE PEAK', '4.3K', '#22c55e') },
-    { x: -24, z: -58.5, rotY: 0.34, tex: makeStatBoardTexture('LIVE', 'TOP CITY\nSKATE\nHUB', 'TOKYO', '#38bdf8') },
+    { x: parkHalf * 0.45, z: -parkHalf - 0.5, rotY: -0.36, tex: makeStatBoardTexture('REPLAY', 'TRICKS\nPER MINUTE\nAT THE PEAK', '4.3K', '#22c55e') },
+    { x: -parkHalf * 0.42, z: -parkHalf - 0.5, rotY: 0.34, tex: makeStatBoardTexture('LIVE', 'TOP CITY\nSKATE\nHUB', 'TOKYO', '#38bdf8') },
   ];
   for (const sb of statBoards) {
     const card = new THREE.Mesh(
@@ -590,7 +590,7 @@ export function createStadiumArena(parkHalf = 58) {
   // Checkered Archway landmark on the East concourse edge (Screenshot 12)
   const archTex = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5 });
   const arch = new THREE.Mesh(new THREE.TorusGeometry(11, 1.15, 10, 28, Math.PI), archTex);
-  arch.position.set(58, 0, -28);
+  arch.position.set(parkHalf, 0, -parkHalf * 0.48);
   arch.rotation.y = Math.PI / 2;
   group.add(arch);
 

@@ -459,8 +459,10 @@ function createBolt() {
 /**
  * Sky, day/night cycle, weather and the world around the skatepark.
  */
-export function createEnvironment({ scene, renderer, hemi, dirLight, parkHalf = 58, floorMaterial = null, onThunder = null }) {
+export function createEnvironment({ scene, renderer, hemi, dirLight, parkHalf = 58, worldScale = 1, floorMaterial = null, onThunder = null }) {
+  // The surrounding world is authored around a 58-unit park; a bigger park scales it all outwards
   const group = new THREE.Group();
+  group.scale.setScalar(worldScale);
   scene.add(group);
 
   const fog = new THREE.FogExp2(0x0a0a0a, WEATHER.Clear.fog);
@@ -629,7 +631,7 @@ export function createEnvironment({ scene, renderer, hemi, dirLight, parkHalf = 
     if (!sunUp) lightDir.negate();
     lightDir.y = Math.max(lightDir.y, 0.38);
     lightDir.normalize();
-    dirLight.position.copy(lightDir).multiplyScalar(75);
+    dirLight.position.copy(lightDir).multiplyScalar(75 * worldScale);
     const sunI = smoothstep(sunY, 0.0, 0.3) * 1.75 * (1 - w.overcast * 0.7);
     const moonI = smoothstep(-sunY, 0.0, 0.25) * 0.75 * (1 - w.overcast * 0.35);
     // floodlights: never let the park itself drop below a playable brightness

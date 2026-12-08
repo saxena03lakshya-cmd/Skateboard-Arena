@@ -50,14 +50,17 @@ function makeStripeTexture(colorA = '#e04f3e', colorB = '#2b3d5b') {
  * Playable skatepark plaza, checkered bowl track, quarter-pipes, kickers, and brushed-steel rails.
  * Preserves exact collision geometry, ground height queries, and parkHalf boundaries.
  */
-export function createSkatepark() {
+export function createSkatepark(parkHalf = 80) {
   const group = new THREE.Group();
-  const parkHalf = 58;
+  const QP_NEAR = parkHalf - 15; // where the perimeter quarter-pipes start to rise
+  const QP_FAR = parkHalf - 5;
+  const QP_HALF = 22;
 
   // Warm sandy architectural concrete plaza floor (matches reference Screenshots 1, 2, 3, 5, 10)
   const floorTex = makeConcreteTextures({ base: [198, 182, 162], joints: 4, seed: 3 });
-  floorTex.map.repeat.set(7, 7);
-  floorTex.bumpMap.repeat.set(7, 7);
+  const floorRepeat = Math.round((7 * parkHalf) / 58);
+  floorTex.map.repeat.set(floorRepeat, floorRepeat);
+  floorTex.bumpMap.repeat.set(floorRepeat, floorRepeat);
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(parkHalf * 2, parkHalf * 2),
     new THREE.MeshStandardMaterial({
@@ -125,10 +128,10 @@ export function createSkatepark() {
 
   // 4 Perimeter Quarter-pipes (collision math unchanged)
   const quarterPipes = [
-    { x: 0, z: -48, rotY: 0, width: 34, depth: 10, height: 5.8, mat: blueRampMat },
-    { x: 0, z: 48, rotY: Math.PI, width: 34, depth: 10, height: 5.8, mat: redRampMat },
-    { x: -48, z: 0, rotY: Math.PI / 2, width: 34, depth: 10, height: 5.8, mat: blueRampMat },
-    { x: 48, z: 0, rotY: -Math.PI / 2, width: 34, depth: 10, height: 5.8, mat: redRampMat },
+    { x: 0, z: -(QP_NEAR + 5), rotY: 0, width: QP_HALF * 2, depth: 10, height: 5.8, mat: blueRampMat },
+    { x: 0, z: QP_NEAR + 5, rotY: Math.PI, width: QP_HALF * 2, depth: 10, height: 5.8, mat: redRampMat },
+    { x: -(QP_NEAR + 5), z: 0, rotY: Math.PI / 2, width: QP_HALF * 2, depth: 10, height: 5.8, mat: blueRampMat },
+    { x: QP_NEAR + 5, z: 0, rotY: -Math.PI / 2, width: QP_HALF * 2, depth: 10, height: 5.8, mat: redRampMat },
   ];
 
   for (const qp of quarterPipes) {
@@ -171,7 +174,49 @@ export function createSkatepark() {
     { x: 20, z: 18, w: 7, l: 10, h: 2.3, dir: 'z-' },
     { x: 20, z: -18, w: 10, l: 7, h: 2.3, dir: 'x-' },
     { x: -20, z: 18, w: 10, l: 7, h: 2.3, dir: 'x+' },
+    // Low jumps sitting on the race lane's two long straights
+    { x: 28, z: 58, w: 8, l: 5, h: 1.5, dir: 'x+' },
+    { x: -28, z: -58, w: 8, l: 5, h: 1.5, dir: 'x-' },
   ];
+
+  // Grind ledges: solid blocks you can ollie onto, with a steel edge down the middle
+  const ledges = [
+    { x: -40, z: -42, w: 14, l: 2.4, h: 0.85 },
+    { x: 40, z: 42, w: 14, l: 2.4, h: 0.85 },
+    { x: 42, z: -40, w: 2.4, l: 14, h: 0.85 },
+    { x: -42, z: 40, w: 2.4, l: 14, h: 0.85 },
+  ];
+  // Low manual pads with a flat bar across the top
+  const pads = [
+    { x: 0, z: -40, w: 13, l: 10, h: 0.45 },
+    { x: 0, z: 40, w: 13, l: 10, h: 0.45 },
+  ];
+  // Four-sided pyramids with a flat top
+  const pyramids = [
+    { x: -40, z: 0, half: 8, top: 2.6, h: 2.0 },
+    { x: 40, z: 0, half: 8, top: 2.6, h: 2.0 },
+  ];
+
+  const blockTex = makeConcreteTextures({ base: [176, 170, 160], joints: 2, seed: 21, size: 512, scuffs: true });
+  const blockMat = new THREE.MeshStandardMaterial({ map: blockTex.map, bumpMap: blockTex.bumpMap, bumpScale: 0.4, roughness: 0.7 });
+  const padMat = new THREE.MeshStandardMaterial({ map: makeCheckerTexture('#f2b233', '#2b3d5b', 8), roughness: 0.62 });
+  const pyramidMat = new THREE.MeshStandardMaterial({ map: makeStripeTexture('#2b3eff', '#dfd0b8'), roughness: 0.6, flatShading: true });
+  for (const b of [...ledges, ...pads]) {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h, b.l), ledges.includes(b) ? blockMat : padMat);
+    mesh.position.set(b.x, b.h / 2, b.z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+  for (const p of pyramids) {
+    const geo = new THREE.CylinderGeometry(p.top * Math.SQRT2, p.half * Math.SQRT2, p.h, 4, 1);
+    geo.rotateY(Math.PI / 4);
+    const mesh = new THREE.Mesh(geo, pyramidMat);
+    mesh.position.set(p.x, p.h / 2, p.z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
 
   const kickerMat = new THREE.MeshStandardMaterial({
     map: makeStripeTexture('#e05a47', '#354a68'),
@@ -237,6 +282,14 @@ export function createSkatepark() {
     { x1: -14, z1: 28, x2: 14, z2: 28, y: 1.05 },
     { x1: -28, z1: -14, x2: -28, z2: 14, y: 1.05 },
     { x1: 28, z1: -14, x2: 28, z2: 14, y: 1.05 },
+    // ledge edges
+    ...ledges.map((b) =>
+      b.w > b.l
+        ? { x1: b.x - b.w / 2, z1: b.z, x2: b.x + b.w / 2, z2: b.z, y: b.h + 0.06 }
+        : { x1: b.x, z1: b.z - b.l / 2, x2: b.x, z2: b.z + b.l / 2, y: b.h + 0.06 }
+    ),
+    // flat bars over the manual pads
+    ...pads.map((b) => ({ x1: b.x - 5, z1: b.z, x2: b.x + 5, z2: b.z, y: b.h + 0.85 })),
   ];
 
   const railMat = new THREE.MeshStandardMaterial({
@@ -268,21 +321,22 @@ export function createSkatepark() {
 
   function getGroundHeight(x, z) {
     let h = 0;
-    if (Math.abs(x) <= 17 && z <= -43 && z >= -53) {
-      const t = Math.max(0, Math.min(1, (-43 - z) / 10));
+    // perimeter quarter-pipes: parabolic rise from QP_NEAR out to QP_FAR on each side
+    const ax = Math.abs(x);
+    const az = Math.abs(z);
+    if (ax <= QP_HALF && az >= QP_NEAR && az <= QP_FAR) {
+      const t = Math.min(1, (az - QP_NEAR) / 10);
       h = Math.max(h, t * t * 5.8);
     }
-    if (Math.abs(x) <= 17 && z >= 43 && z <= 53) {
-      const t = Math.max(0, Math.min(1, (z - 43) / 10));
+    if (az <= QP_HALF && ax >= QP_NEAR && ax <= QP_FAR) {
+      const t = Math.min(1, (ax - QP_NEAR) / 10);
       h = Math.max(h, t * t * 5.8);
     }
-    if (Math.abs(z) <= 17 && x <= -43 && x >= -53) {
-      const t = Math.max(0, Math.min(1, (-43 - x) / 10));
-      h = Math.max(h, t * t * 5.8);
-    }
-    if (Math.abs(z) <= 17 && x >= 43 && x <= 53) {
-      const t = Math.max(0, Math.min(1, (x - 43) / 10));
-      h = Math.max(h, t * t * 5.8);
+    for (const b of ledges) if (Math.abs(x - b.x) <= b.w / 2 && Math.abs(z - b.z) <= b.l / 2) h = Math.max(h, b.h);
+    for (const b of pads) if (Math.abs(x - b.x) <= b.w / 2 && Math.abs(z - b.z) <= b.l / 2) h = Math.max(h, b.h);
+    for (const p of pyramids) {
+      const d = Math.max(Math.abs(x - p.x), Math.abs(z - p.z));
+      if (d < p.half) h = Math.max(h, Math.min(p.h, ((p.half - d) * p.h) / (p.half - p.top)));
     }
 
     for (const k of kickers) {
@@ -346,10 +400,13 @@ export function createSkatepark() {
     };
 
     // Solid side & back walls of the 4 perimeter quarter-pipes
-    pushOutBox(-17, 17, -53, -43, 'z+');
-    pushOutBox(-17, 17, 43, 53, 'z-');
-    pushOutBox(-53, -43, -17, 17, 'x+');
-    pushOutBox(43, 53, -17, 17, 'x-');
+    pushOutBox(-QP_HALF, QP_HALF, -QP_FAR, -QP_NEAR, 'z+');
+    pushOutBox(-QP_HALF, QP_HALF, QP_NEAR, QP_FAR, 'z-');
+    pushOutBox(-QP_FAR, -QP_NEAR, -QP_HALF, QP_HALF, 'x+');
+    pushOutBox(QP_NEAR, QP_FAR, -QP_HALF, QP_HALF, 'x-');
+
+    // Grind ledges are solid from every side unless you are already above them
+    for (const b of ledges) pushOutBox(b.x - b.w / 2, b.x + b.w / 2, b.z - b.l / 2, b.z + b.l / 2, null);
 
     // Solid side & back walls of kickers
     for (const k of kickers) {
@@ -366,6 +423,8 @@ export function createSkatepark() {
     group,
     floorMaterial: floor.material,
     parkHalf: parkHalf - 2.2,
+    fullHalf: parkHalf,
+    quarterPipe: { near: QP_NEAR, far: QP_FAR, half: QP_HALF },
     getGroundHeight,
     resolveCollisions,
     findNearbyRail,

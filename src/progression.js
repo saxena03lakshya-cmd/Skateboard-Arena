@@ -66,13 +66,24 @@ export function createProgression() {
       const name = locked.reduce((a, b) => (priceOf(a) <= priceOf(b) ? a : b));
       return { name, price: priceOf(name) };
     },
+    /** Pays out a race finish and remembers the best time per difficulty. */
+    finishRace(difficulty, coins, time) {
+      save.raceBest = save.raceBest || {};
+      const prev = save.raceBest[difficulty];
+      const newBest = time != null && (prev == null || time < prev);
+      if (newBest) save.raceBest[difficulty] = time;
+      save.coins += coins;
+      save.races = (save.races || 0) + 1;
+      persist();
+      return { newBest, best: save.raceBest[difficulty] ?? null };
+    },
     /** Scores a finished run and pays out coins. */
-    finishRun(score, bestCombo) {
+    finishRun(score, bestCombo, extraCoins = 0) {
       const medal = MEDALS.find((m) => score >= m.score) || null;
       const next = [...MEDALS].reverse().find((m) => score < m.score) || null;
       const newBest = score > save.best && score > 0;
       const base = Math.floor(score / 100);
-      const bonus = (medal ? medal.coins : 0) + (newBest ? 20 : 0);
+      const bonus = (medal ? medal.coins : 0) + (newBest ? 20 : 0) + extraCoins;
       save.coins += base + bonus;
       save.runs += 1;
       if (newBest) save.best = score;
