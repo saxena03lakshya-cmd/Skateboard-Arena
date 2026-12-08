@@ -116,6 +116,8 @@
       </div>
       <div class="race-count" id="race-count"></div>
 
+      <button class="hud-toggle" id="btn-hud" type="button" title="Hide or show panels (H)">Hide HUD</button>
+
       <!-- Trick Toast -->
       <div class="trick-banner" id="trick-banner" aria-live="polite"></div>
 
@@ -131,6 +133,7 @@
         <span><kbd>L</kbd> Shuvit</span>
         <span><kbd>Shift</kbd> Boost</span>
         <span><kbd>G</kbd> Race / Tricks</span>
+        <span><kbd>H</kbd> HUD</span>
         <span><kbd>C</kbd> Camera</span>
         <span><kbd>V</kbd> Weather</span>
         <span><kbd>T</kbd> Time</span>
@@ -151,6 +154,7 @@
           <button class="touch-trick" data-action="kickflip">KICKFLIP</button>
           <button class="touch-trick" data-action="heelflip">HEELFLIP</button>
           <button class="touch-trick" data-action="shuvit">SHUVIT</button>
+          <button class="touch-btn touch-boost" data-key="ShiftLeft" aria-label="Boost">BOOST</button>
         </div>
       </div>
 
@@ -185,8 +189,7 @@
           <button class="cta-btn" id="btn-drop-in">Drop In</button>
         </div>
       </div>
-    </div>
-    <!-- End-of-run results -->
+        <!-- End-of-run results -->
       <div class="overlay hidden" id="results-overlay">
         <div class="overlay-card results-card">
           <div class="overlay-badge" id="res-title">TIME'S UP</div>
@@ -204,6 +207,7 @@
           </div>
         </div>
       </div>
+    </div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

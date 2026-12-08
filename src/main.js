@@ -16,12 +16,16 @@ import { createRace, DIFFICULTY, trackPoint } from './race.js';
 const PARK_HALF = 80; // half-width of the skateable plaza
 const WORLD_SCALE = PARK_HALF / 58;
 
+import { view, measure } from './viewport.js';
+
+measure(document.getElementById('app'));
+const ASSETS = import.meta.env.BASE_URL;
 const canvas = document.getElementById('scene');
 let renderer = null;
 try {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setSize(view.w, view.h);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -33,14 +37,14 @@ try {
 const ctx2d = renderer ? null : canvas.getContext('2d');
 function resize2d() {
   if (!ctx2d) return;
-  canvas.width = window.innerWidth;
-  canvas.height = window.innerHeight;
+  canvas.width = view.w;
+  canvas.height = view.h;
 }
 resize2d();
 
 const scene = new THREE.Scene();
 
-const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.3, 1000);
+const camera = new THREE.PerspectiveCamera(58, view.w / view.h, 0.3, 1000);
 camera.position.set(0, 4.8, 27.5);
 camera.lookAt(0, 1.8, 18);
 
@@ -118,7 +122,7 @@ const image2dCache = new Map();
 function get2dSprite(name) {
   if (image2dCache.has(name)) return image2dCache.get(name);
   const img = new Image();
-  img.src = `/characters/${encodeURIComponent(name)}.png`;
+  img.src = `${ASSETS}characters/${encodeURIComponent(name)}.png`;
   image2dCache.set(name, img);
   return img;
 }
@@ -281,7 +285,7 @@ for (const name of CHARACTERS) {
   btn.title = name;
   btn.setAttribute('aria-label', name);
   const img = document.createElement('img');
-  img.src = `/characters/${encodeURIComponent(name)}.png`;
+  img.src = `${ASSETS}characters/${encodeURIComponent(name)}.png`;
   img.alt = name;
   img.loading = 'lazy';
   btn.appendChild(img);
@@ -362,6 +366,27 @@ if (DIFFICULTY[urlParams.get('diff')]) {
 }
 if (urlParams.get('mode') === 'race') setMode('race');
 if (urlParams.has('debug')) window.__game = { state, race, park, trackPoint };
+
+// Hide / show the score, standings and info panels (H, or the on-screen button)
+const hudBtn = document.getElementById('btn-hud');
+function setHudHidden(hidden) {
+  appEl.classList.toggle('hud-hidden', hidden);
+  hudBtn.textContent = hidden ? 'Show HUD' : 'Hide HUD';
+  try {
+    localStorage.setItem('pixelplaza.hudHidden', hidden ? '1' : '0');
+  } catch {
+    /* not saved in private mode */
+  }
+}
+hudBtn.addEventListener('click', (e) => {
+  e.currentTarget.blur();
+  setHudHidden(!appEl.classList.contains('hud-hidden'));
+});
+try {
+  setHudHidden(localStorage.getItem('pixelplaza.hudHidden') === '1');
+} catch {
+  setHudHidden(false);
+}
 
 function flashCount(text) {
   raceCountEl.textContent = text;
@@ -772,6 +797,8 @@ window.addEventListener('keydown', (e) => {
     camLabelEl.textContent = camModes[state.camMode];
   } else if (e.code === 'KeyR') {
     resetSkater();
+  } else if (e.code === 'KeyH') {
+    setHudHidden(!appEl.classList.contains('hud-hidden'));
   } else if (e.code === 'KeyM') {
     soundLabelEl.textContent = audio.toggle() ? 'On' : 'Off';
   } else if (e.code === 'KeyV') {
@@ -844,12 +871,15 @@ document.querySelectorAll('.touch-trick').forEach((btn) => {
   }
 });
 
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
+function onResize() {
+  measure(appEl);
+  camera.aspect = view.w / view.h;
   camera.updateProjectionMatrix();
-  if (renderer) renderer.setSize(window.innerWidth, window.innerHeight);
+  if (renderer) renderer.setSize(view.w, view.h);
   else resize2d();
-});
+}
+window.addEventListener('resize', onResize);
+window.addEventListener('orientationchange', () => setTimeout(onResize, 250));
 
 const projVec = new THREE.Vector3();
 let lastTime = performance.now();
@@ -1148,8 +1178,8 @@ function animate(now) {
       projVec.set(gx, gy + 2.4, gz).project(camera);
       if (projVec.z < 1) {
         g.tag.style.display = 'block';
-        g.tag.style.left = `${(projVec.x * 0.5 + 0.5) * window.innerWidth}px`;
-        g.tag.style.top = `${(-projVec.y * 0.5 + 0.5) * window.innerHeight}px`;
+        g.tag.style.left = `${(projVec.x * 0.5 + 0.5) * view.w}px`;
+        g.tag.style.top = `${(-projVec.y * 0.5 + 0.5) * view.h}px`;
       } else {
         g.tag.style.display = 'none';
       }

@@ -5,7 +5,7 @@ const textureCache = new Map();
 
 export function getCharacterTexture(name) {
   if (textureCache.has(name)) return textureCache.get(name);
-  const tex = textureLoader.load(`/characters/${encodeURIComponent(name)}.png`);
+  const tex = textureLoader.load(`${import.meta.env.BASE_URL}characters/${encodeURIComponent(name)}.png`);
   tex.magFilter = THREE.NearestFilter;
   tex.minFilter = THREE.NearestFilter;
   tex.generateMipmaps = false;

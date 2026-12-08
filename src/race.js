@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { view } from './viewport.js';
 
 /* ---------- Circuit: a rounded square lapping the outer band of the park ---------- */
 
@@ -456,8 +457,8 @@ export function createRace({ scene, park, createSkaterMesh, labelsLayer }) {
         projVec.set(p.x, n.y + 2.4, p.z).project(camera);
         if (projVec.z < 1) {
           n.tag.style.display = 'block';
-          n.tag.style.left = `${(projVec.x * 0.5 + 0.5) * window.innerWidth}px`;
-          n.tag.style.top = `${(-projVec.y * 0.5 + 0.5) * window.innerHeight}px`;
+          n.tag.style.left = `${(projVec.x * 0.5 + 0.5) * view.w}px`;
+          n.tag.style.top = `${(-projVec.y * 0.5 + 0.5) * view.h}px`;
         } else {
           n.tag.style.display = 'none';
         }
