@@ -45,10 +45,15 @@
               <span class="score-label">SCORE</span>
               <span class="score-value" id="score-value">0</span>
             </div>
+            <div class="run-row">
+              <span class="run-timer" id="run-timer">1:30</span>
+              <span class="coin-chip" title="Coins"><span class="coin-dot"></span><span id="coin-value">0</span></span>
+            </div>
             <div class="combo-row" id="combo-row">
               <span class="combo-tricks" id="combo-tricks"></span>
               <span class="combo-mult" id="combo-mult"></span>
             </div>
+            <div class="combo-bar"><div class="combo-bar-fill" id="combo-bar-fill"></div></div>
           </div>
 
           <div class="hud-actions">
@@ -137,10 +142,11 @@
           </div>
           <h1>PIXEL PLAZA <span class="accent">SKATE</span></h1>
           <p>
-            Pick your pixel skater, carve the plaza, grind neon rails, and land flips around the central orbital globe.
+            You get 90 seconds. Chain tricks to build a multiplier, land clean to bank it, and earn coins to unlock
+            every skater. Land mid-flip and the whole combo is gone, and repeated tricks pay less each time.
           </p>
           <div class="char-picker-header">
-            <span>Choose Character</span>
+            <span>Choose Character · <span class="coin-chip"><span class="coin-dot"></span><span id="picker-coins">0</span></span></span>
             <span class="char-selected-name" id="selected-char-name">Baggy</span>
           </div>
           <div class="char-grid" id="char-grid"></div>
@@ -148,6 +154,29 @@
         </div>
       </div>
     </div>
+    <!-- End-of-run results -->
+      <div class="overlay hidden" id="results-overlay">
+        <div class="overlay-card results-card">
+          <div class="overlay-badge">TIME'S UP</div>
+          <div class="medal" id="res-medal" data-medal="none">—</div>
+          <div class="res-score" id="res-score">0</div>
+          <div class="res-flag" id="res-flag"></div>
+          <div class="res-grid">
+            <div><span>Best combo</span><b id="res-combo">0</b></div>
+            <div><span>Tricks landed</span><b id="res-tricks">0</b></div>
+            <div><span>Bails</span><b id="res-bails">0</b></div>
+            <div><span>Personal best</span><b id="res-best">0</b></div>
+          </div>
+          <div class="res-coins"><span class="coin-dot"></span>+<span id="res-coins">0</span> coins <small id="res-coins-detail"></small></div>
+          <div class="res-next" id="res-next"></div>
+          <div class="res-progress"><div class="res-progress-fill" id="res-progress-fill"></div></div>
+          <div class="res-unlock" id="res-unlock"></div>
+          <div class="res-actions">
+            <button class="cta-btn" id="btn-retry">Run It Back (Enter)</button>
+            <button class="ghost-btn" id="btn-skaters">Skaters</button>
+          </div>
+        </div>
+      </div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

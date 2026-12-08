@@ -108,14 +108,69 @@ export class SkateAudio {
     osc.stop(now + 0.13);
   }
 
-  trick() {
+  /** One short tone; used by the cues below. */
+  tone(freq, start, dur, vol = 0.1, type = 'sine', endFreq = freq) {
+    const t = this.ctx.currentTime + start;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t);
+    if (endFreq !== freq) osc.frequency.exponentialRampToValueAtTime(endFreq, t + dur);
+    gain.gain.setValueAtTime(vol, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    osc.connect(gain).connect(this.ctx.destination);
+    osc.start(t);
+    osc.stop(t + dur + 0.02);
+  }
+
+  bail() {
+    if (!this.enabled || !this.ctx) return;
+    this.tone(220, 0, 0.35, 0.2, 'sawtooth', 55);
+    this.tone(90, 0.02, 0.25, 0.22, 'square', 40);
+  }
+
+  /** Bigger payoff chord for banking a combo; size is 0..1. */
+  bank(size = 0) {
+    if (!this.enabled || !this.ctx) return;
+    const root = 392 * (1 + size * 0.5);
+    this.tone(root, 0, 0.18, 0.1, 'triangle');
+    this.tone(root * 1.26, 0.06, 0.2, 0.1, 'triangle');
+    this.tone(root * 1.5, 0.12, 0.3, 0.12, 'triangle');
+  }
+
+  coin() {
+    if (!this.enabled || !this.ctx) return;
+    this.tone(988, 0, 0.08, 0.09, 'square');
+    this.tone(1319, 0.07, 0.22, 0.09, 'square');
+  }
+
+  tick() {
+    if (!this.enabled || !this.ctx) return;
+    this.tone(880, 0, 0.07, 0.07, 'square');
+  }
+
+  denied() {
+    if (!this.enabled || !this.ctx) return;
+    this.tone(160, 0, 0.14, 0.1, 'square', 120);
+  }
+
+  /** End-of-run sting; tier 0 = no medal up to 3 = gold. */
+  fanfare(tier = 0) {
+    if (!this.enabled || !this.ctx) return;
+    const notes = [523, 659, 784, 1047].slice(0, tier + 1);
+    notes.forEach((f, i) => this.tone(f, i * 0.13, 0.32, 0.12, 'triangle'));
+  }
+
+  /** Trick blip; step is the position in the combo chain, so chains climb in pitch. */
+  trick(step = 0) {
     if (!this.enabled || !this.ctx) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
+    const pitch = Math.pow(1.0595, Math.min(step, 14) * 2);
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(520, now);
-    osc.frequency.exponentialRampToValueAtTime(880, now + 0.14);
+    osc.frequency.setValueAtTime(520 * pitch, now);
+    osc.frequency.exponentialRampToValueAtTime(880 * pitch, now + 0.14);
     gain.gain.setValueAtTime(0.1, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
     osc.connect(gain).connect(this.ctx.destination);
