@@ -146,14 +146,14 @@ export function createSkatepark() {
     extrude.translate(-qp.depth / 2, 0, -qp.width / 2);
     const mesh = new THREE.Mesh(extrude, qp.mat);
     mesh.position.set(qp.x, 0, qp.z);
-    mesh.rotation.y = qp.rotY - Math.PI / 2;
+    mesh.rotation.y = qp.rotY + Math.PI / 2;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     group.add(mesh);
 
     const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, qp.width, 12), copingMat);
-    bar.rotation.x = Math.PI / 2;
-    bar.position.set(0, qp.height, qp.depth / 2);
+    bar.rotation.z = Math.PI / 2;
+    bar.position.set(0, qp.height, -qp.depth / 2);
     const barWrap = new THREE.Group();
     barWrap.position.set(qp.x, 0, qp.z);
     barWrap.rotation.y = qp.rotY;
@@ -312,11 +312,58 @@ export function createSkatepark() {
     return null;
   }
 
+  function resolveCollisions(x, y, z) {
+    const r = 0.65;
+
+    const pushOutBox = (minX, maxX, minZ, maxZ, openSide) => {
+      if (x <= minX - r || x >= maxX + r || z <= minZ - r || z >= maxZ + r) return;
+      const surfaceH = getGroundHeight(
+        Math.max(minX, Math.min(maxX, x)),
+        Math.max(minZ, Math.min(maxZ, z))
+      );
+      if (y >= surfaceH - 0.55) return;
+
+      const penLeft = x - (minX - r);
+      const penRight = maxX + r - x;
+      const penBackZ = z - (minZ - r);
+      const penFrontZ = maxZ + r - z;
+      const candidates = [
+        openSide !== 'x-' ? [penLeft, minX - r, z] : null,
+        openSide !== 'x+' ? [penRight, maxX + r, z] : null,
+        openSide !== 'z-' ? [penBackZ, x, minZ - r] : null,
+        openSide !== 'z+' ? [penFrontZ, x, maxZ + r] : null,
+      ].filter(Boolean);
+
+      candidates.sort((a, b) => a[0] - b[0]);
+      if (candidates.length > 0) {
+        x = candidates[0][1];
+        z = candidates[0][2];
+      }
+    };
+
+    // Solid side & back walls of the 4 perimeter quarter-pipes
+    pushOutBox(-17, 17, -53, -43, 'z+');
+    pushOutBox(-17, 17, 43, 53, 'z-');
+    pushOutBox(-53, -43, -17, 17, 'x+');
+    pushOutBox(43, 53, -17, 17, 'x-');
+
+    // Solid side & back walls of kickers
+    for (const k of kickers) {
+      const hw = k.w / 2;
+      const hl = k.l / 2;
+      const openSide = k.dir === 'z+' ? 'z-' : k.dir === 'z-' ? 'z+' : k.dir === 'x+' ? 'x-' : 'x+';
+      pushOutBox(k.x - hw, k.x + hw, k.z - hl, k.z + hl, openSide);
+    }
+
+    return { x, z };
+  }
+
   return {
     group,
     floorMaterial: floor.material,
     parkHalf: parkHalf - 2.2,
     getGroundHeight,
+    resolveCollisions,
     findNearbyRail,
   };
 }
