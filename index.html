@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>PIXEL PLAZA — Skate</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="scene"></canvas>
+
+      <!-- Top HUD -->
+      <header class="hud-top">
+        <div class="hud-card brand-card">
+          <div class="brand-row">
+            <span class="live-dot"></span>
+            <span class="brand-title">PIXEL PLAZA</span>
+            <span class="brand-pill">SKATE</span>
+          </div>
+          <div class="metrics-grid">
+            <div class="metric">
+              <span class="metric-label">Tricks / min</span>
+              <span class="metric-value" id="metric-sales">4,280</span>
+            </div>
+            <div class="metric">
+              <span class="metric-label">Combos / min</span>
+              <span class="metric-value" id="metric-orders">1,420</span>
+            </div>
+            <div class="metric">
+              <span class="metric-label">Skaters</span>
+              <span class="metric-value" id="metric-skaters">5 online</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hud-right">
+          <div class="hud-card score-card">
+            <div class="score-row">
+              <span class="score-label">SCORE</span>
+              <span class="score-value" id="score-value">0</span>
+            </div>
+            <div class="combo-row" id="combo-row">
+              <span class="combo-tricks" id="combo-tricks"></span>
+              <span class="combo-mult" id="combo-mult"></span>
+            </div>
+          </div>
+
+          <div class="hud-actions">
+            <button class="icon-btn" id="btn-character" title="Change Pixel Skater" aria-label="Change Pixel Skater">
+              Skater: <span id="char-label">Baggy</span>
+            </button>
+            <button class="icon-btn" id="btn-camera" title="Switch Camera (C)" aria-label="Switch Camera">
+              Cam: <span id="cam-label">Follow</span>
+            </button>
+            <button class="icon-btn" id="btn-sound" title="Toggle Sound (M)" aria-label="Toggle Sound">
+              Sound: <span id="sound-label">On</span>
+            </button>
+            <button class="icon-btn" id="btn-weather" title="Change Weather (V)" aria-label="Change Weather">
+              Weather: <span id="weather-label">Clear</span>
+            </button>
+            <button class="icon-btn" id="btn-time" title="Skip Time of Day (T)" aria-label="Skip Time of Day">
+              Time: <span id="time-label">Day</span>
+            </button>
+            <button class="icon-btn" id="btn-reset" title="Reset Position (R)" aria-label="Reset Position">
+              Reset
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Receipt-Styled Quest Checklist -->
+      <aside class="receipt-card" id="receipt-card" aria-label="Trick Quests">
+        <div class="receipt-header">
+          <span>SESSION RECEIPT</span>
+          <span class="receipt-progress" id="receipt-progress">0/4</span>
+        </div>
+        <div class="receipt-divider"></div>
+        <ul class="receipt-list" id="receipt-list">
+          <li data-quest="ollie"><span class="q-box">[ ]</span> LAND AN OLLIE</li>
+          <li data-quest="flip"><span class="q-box">[ ]</span> LAND KICK/HEELFLIP</li>
+          <li data-quest="grind"><span class="q-box">[ ]</span> 50-50 RAIL GRIND</li>
+          <li data-quest="score"><span class="q-box">[ ]</span> HIT 1,000 SCORE</li>
+        </ul>
+        <div class="receipt-divider"></div>
+        <div class="receipt-footer">THANK YOU FOR SHREDDING</div>
+      </aside>
+
+      <!-- Trick Toast -->
+      <div class="trick-banner" id="trick-banner" aria-live="polite"></div>
+
+      <!-- Floating Multiplayer Labels -->
+      <div class="labels-layer" id="labels-layer"></div>
+
+      <!-- Desktop Controls Bar -->
+      <footer class="controls-bar" id="controls-bar">
+        <span><kbd>WASD</kbd> / <kbd>Arrows</kbd> Ride</span>
+        <span><kbd>Space</kbd> Ollie</span>
+        <span><kbd>J</kbd> Kickflip</span>
+        <span><kbd>K</kbd> Heelflip</span>
+        <span><kbd>L</kbd> Shuvit</span>
+        <span><kbd>Shift</kbd> Boost</span>
+        <span><kbd>C</kbd> Camera</span>
+        <span><kbd>V</kbd> Weather</span>
+        <span><kbd>T</kbd> Time</span>
+      </footer>
+
+      <!-- Mobile Touch Controls -->
+      <div class="touch-controls" id="touch-controls">
+        <div class="touch-pad">
+          <button class="touch-btn" data-key="KeyW" aria-label="Push Forward">▲</button>
+          <div class="touch-pad-mid">
+            <button class="touch-btn" data-key="KeyA" aria-label="Turn Left">◀</button>
+            <button class="touch-btn" data-key="KeyS" aria-label="Brake">▼</button>
+            <button class="touch-btn" data-key="KeyD" aria-label="Turn Right">▶</button>
+          </div>
+        </div>
+        <div class="touch-tricks">
+          <button class="touch-trick primary" data-action="ollie">OLLIE</button>
+          <button class="touch-trick" data-action="kickflip">KICKFLIP</button>
+          <button class="touch-trick" data-action="heelflip">HEELFLIP</button>
+          <button class="touch-trick" data-action="shuvit">SHUVIT</button>
+        </div>
+      </div>
+
+      <!-- Drop-In & Pixel Character Picker Overlay -->
+      <div class="overlay" id="start-overlay">
+        <div class="overlay-card">
+          <div class="overlay-badge">
+            <span class="live-dot"></span>
+            SKATE ARENA · PIXEL PLAZA
+          </div>
+          <h1>PIXEL PLAZA <span class="accent">SKATE</span></h1>
+          <p>
+            Pick your pixel skater, carve the plaza, grind neon rails, and land flips around the central orbital globe.
+          </p>
+          <div class="char-picker-header">
+            <span>Choose Character</span>
+            <span class="char-selected-name" id="selected-char-name">Baggy</span>
+          </div>
+          <div class="char-grid" id="char-grid"></div>
+          <button class="cta-btn" id="btn-drop-in">Drop In</button>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
