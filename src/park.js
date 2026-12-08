@@ -136,7 +136,11 @@ export function createSkatepark() {
     shape.moveTo(0, 0);
     shape.lineTo(qp.depth, 0);
     shape.lineTo(qp.depth, qp.height);
-    shape.quadraticCurveTo(qp.depth * 0.28, qp.height * 0.08, 0, 0);
+    const curveSteps = 16;
+    for (let i = 1; i <= curveSteps; i++) {
+      const t = 1 - i / curveSteps;
+      shape.lineTo(t * qp.depth, t * t * qp.height);
+    }
 
     const extrude = new THREE.ExtrudeGeometry(shape, {
       depth: qp.width,
