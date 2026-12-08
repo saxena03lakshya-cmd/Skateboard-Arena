@@ -449,6 +449,10 @@ function animate(now) {
     state.x += state.vx * dt;
     state.z += state.vz * dt;
 
+    const resolved = park.resolveCollisions(state.x, state.y, state.z);
+    state.x = resolved.x;
+    state.z = resolved.z;
+
     // Gravity & ramp height
     const prevGround = park.getGroundHeight(state.x - state.vx * dt, state.z - state.vz * dt);
     const groundY = park.getGroundHeight(state.x, state.z);
