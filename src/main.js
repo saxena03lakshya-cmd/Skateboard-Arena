@@ -128,6 +128,7 @@ const state = {
   flipYaw: 0,
   flipRollTarget: 0,
   flipYawTarget: 0,
+  boardPitch: 0,
   score: 0,
   comboScore: 0,
   comboMult: 0,
@@ -514,14 +515,27 @@ function animate(now) {
     if (state.comboTimer <= 0) bankCombo();
   }
 
-  // Smooth deck flip animations
+  // Smooth deck flip & ramp slope alignment
   state.flipRoll += (state.flipRollTarget - state.flipRoll) * Math.min(1, dt * 12);
   state.flipYaw += (state.flipYawTarget - state.flipYaw) * Math.min(1, dt * 12);
+  let targetPitch = 0;
+  let rampClearance = 0;
+  if (state.onGround && !state.grinding) {
+    const fwdX = Math.sin(state.heading);
+    const fwdZ = Math.cos(state.heading);
+    const hAhead = park.getGroundHeight(state.x + fwdX * 0.65, state.z + fwdZ * 0.65);
+    const hBehind = park.getGroundHeight(state.x - fwdX * 0.65, state.z - fwdZ * 0.65);
+    targetPitch = Math.atan2(hAhead - hBehind, 1.3);
+    rampClearance = Math.max(0, (hAhead + hBehind) * 0.5 - state.y) + Math.abs(targetPitch) * 0.14;
+  }
+  state.boardPitch += (targetPitch - state.boardPitch) * Math.min(1, dt * 16);
 
-  player.root.position.set(state.x, state.y, state.z);
+  player.root.position.set(state.x, state.y + rampClearance, state.z);
   player.root.rotation.y = state.heading;
+  player.boardPivot.rotation.x = -state.boardPitch;
   player.boardPivot.rotation.z = state.flipRoll;
   player.boardPivot.rotation.y = state.flipYaw;
+  player.bodyGroup.rotation.x = -state.boardPitch * 0.35;
   player.bodyGroup.rotation.z = (left ? 0.14 : right ? -0.14 : 0);
 
   // Update AI ghost skaters & their floating tags
