@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { view } from './viewport.js';
 
+const BASE_URL = (import.meta.env && import.meta.env.BASE_URL) || './';
+
 export const LANE_WIDTH = 10;
 
 /** Push a point of radius r out of any solid round prop it overlaps (props you can clear by jumping have a height). */
@@ -122,7 +124,49 @@ function desertLayout() {
   return finish(resample([...dense.slice(shift), ...dense.slice(0, shift)]));
 }
 
+/** Space: a three-leaf orbit around the central dome. */
+function spaceLayout() {
+  const dense = [];
+  for (let i = 0; i < 2400; i++) {
+    const t = (i / 2400) * Math.PI * 2;
+    const r = 44 + 18 * Math.cos(3 * t);
+    dense.push({ x: r * Math.sin(t), z: r * Math.cos(t) });
+  }
+  return finish(resample(dense));
+}
+
+/** Nature: an organic, wobbling loop through the woods around the lake. */
+function natureLayout() {
+  const dense = [];
+  for (let i = 0; i < 2400; i++) {
+    const t = (i / 2400) * Math.PI * 2 + 0.35;
+    const r = 52 + 10 * Math.sin(2 * t) + 6 * Math.sin(5 * t + 1);
+    dense.push({ x: r * Math.sin(t), z: r * Math.cos(t) });
+  }
+  return finish(resample(dense));
+}
+
 export const TRACKS = {
+  space: {
+    id: 'space',
+    label: 'Moon Base',
+    blurb: 'A three-leaf orbit round the dome in low gravity. Jumps hang for ages.',
+    ...spaceLayout(),
+    lane: ['#1d2340', '#00e5ff', '#9d7bff'],
+    npcPace: 0.95,
+    weather: { name: 'Clear', time: 0.97 },
+    surface: { color: 0x4a4560, opacity: 1, roughness: 0.95, metalness: 0.05 },
+  },
+  nature: {
+    id: 'nature',
+    label: 'Lakeside Woods',
+    blurb: 'A winding trail through the trees around the lake.',
+    ...natureLayout(),
+    lane: ['#8a6440', '#4f8f3a', '#d9c49a'],
+    npcPace: 1,
+    weather: { name: 'Clear', time: 0.58 },
+    surface: { color: 0x7fb35a, opacity: 1, roughness: 1, metalness: 0 },
+  },
   stadium: {
     id: 'stadium',
     label: 'Stadium',
@@ -174,11 +218,27 @@ export function trackPoint(s, lat = 0, track = TRACK) {
   return { x: a.x + (b.x - a.x) * t - tz * lat, z: a.z + (b.z - a.z) * t + tx * lat, tx, tz, corner: a.corner };
 }
 
+// who you race against on each themed map (default crew elsewhere)
+const NPC_CAST = {
+  space: [['space-Astronaut_RaeTheRedPanda', '@astro_rae'], ['space-Mech_FinnTheFrog', '@mech_finn'], ['space-Enemy_Flying', '@alien_flyer']],
+  nature: [['blob-Dog', '@good_dog'], ['big-Bunny', '@big_bunny'], ['flying-Pigeon', '@sky_pigeon']],
+};
+
 export const DIFFICULTY = {
   easy: { label: 'Easy', speed: [21.5, 24.5], prize: [40, 20, 10, 5] },
   medium: { label: 'Medium', speed: [27.5, 30.5], prize: [80, 40, 20, 8] },
   hard: { label: 'Hard', speed: [32, 34.6], prize: [150, 75, 35, 12] },
 };
+
+function surfaceMap(surface) {
+  if (!surface.map) return null;
+  const t = new THREE.TextureLoader().load(`${BASE_URL}${surface.map}`);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(surface.repeat || 1, surface.repeat || 1);
+  t.anisotropy = 8;
+  return t;
+}
 
 function laneTexture([base, stripeA, stripeB]) {
   const c = document.createElement('canvas');
@@ -270,7 +330,8 @@ function buildTrackVisuals(track, park, shared) {
       new THREE.PlaneGeometry(size, size),
       new THREE.MeshStandardMaterial({
         color: track.surface.color,
-        transparent: true,
+        map: surfaceMap(track.surface),
+        transparent: track.surface.opacity < 1,
         opacity: track.surface.opacity,
         roughness: track.surface.roughness,
         metalness: track.surface.metalness,
@@ -411,6 +472,33 @@ function buildTrackVisuals(track, park, shared) {
     }
     tyres.castShadow = true;
     group.add(cones, tyres);
+  } else if (track.id === 'space' || track.id === 'nature') {
+    const posts = [];
+    for (let i = 0; i < N; i += track.id === 'space' ? 12 : 9) {
+      for (const side of [-1, 1]) {
+        const p = trackPoint(i * step, side * (LANE_WIDTH / 2 + 1.0), track);
+        if (clear(p)) posts.push(p);
+      }
+    }
+    if (track.id === 'space') {
+      const pole = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.22, 1.4, 8).translate(0, 0.7, 0), new THREE.MeshStandardMaterial({ color: 0x2b3142, roughness: 0.4, metalness: 0.8 }), posts.length);
+      const lamp = new THREE.InstancedMesh(new THREE.SphereGeometry(0.24, 10, 8), new THREE.MeshBasicMaterial({ color: 0x00e5ff }), posts.length);
+      posts.forEach((p, i) => {
+        pole.setMatrixAt(i, m.makeTranslation(p.x, 0, p.z));
+        lamp.setMatrixAt(i, m.makeTranslation(p.x, 1.5, p.z));
+        solids.push({ x: p.x, z: p.z, r: 0.35, h: 1.6 });
+      });
+      pole.castShadow = true;
+      group.add(pole, lamp);
+    } else {
+      const post = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.2, 1.1, 6).translate(0, 0.55, 0), new THREE.MeshStandardMaterial({ color: 0x6b4a2b, roughness: 0.9, flatShading: true }), posts.length);
+      posts.forEach((p, i) => {
+        post.setMatrixAt(i, m.makeTranslation(p.x, 0, p.z));
+        solids.push({ x: p.x, z: p.z, r: 0.3, h: 1.1 });
+      });
+      post.castShadow = true;
+      group.add(post);
+    }
   } else if (track.id === 'ice') {
     // snow banks inside the ring, ice shards outside
     const banks = inside.filter(clear);
@@ -506,9 +594,9 @@ export function createRace({ scene, park, createSkaterMesh, labelsLayer, arenas 
   showTrack('stadium');
 
   const npcDefs = [
-    { name: '@forge', character: 'Forgebot', accent: 0xff7a1f, lat: -3 },
-    { name: '@eclipso', character: 'Eclipso', accent: 0xa855f7, lat: 0 },
-    { name: '@launchy', character: 'Launchy', accent: 0x38bdf8, lat: 3 },
+    { name: '@orc_rider', character: 'big-Orc', accent: 0xff7a1f, lat: -3 },
+    { name: '@demon_wing', character: 'flying-Demon', accent: 0xa855f7, lat: 0 },
+    { name: '@armabee', character: 'flying-Armabee', accent: 0x38bdf8, lat: 3 },
   ];
   const npcs = npcDefs.map((d) => {
     const mesh = createSkaterMesh({ character: d.character, accentColor: d.accent });
@@ -567,7 +655,15 @@ export function createRace({ scene, park, createSkaterMesh, labelsLayer, arenas 
       place: 4,
       lastCount: 4,
     });
+    const cast = NPC_CAST[track.id];
     npcs.forEach((n, i) => {
+      const want = cast ? cast[i][0] : n.character;
+      if (n.wearing !== want) {
+        n.wearing = want;
+        n.mesh.setCharacter(want);
+      }
+      n.name = cast ? cast[i][1] : npcDefs[i].name;
+      n.tag.textContent = n.name;
       n.total = -3 - (i % 2) * 4;
       n.base = (cfg.speed[0] + ((cfg.speed[1] - cfg.speed[0]) * (i + Math.random() * 0.6)) / (npcs.length - 0.4)) * track.npcPace;
       n.speed = 0;
@@ -755,6 +851,11 @@ export function createRace({ scene, park, createSkaterMesh, labelsLayer, arenas 
       return pushOutCircles(visuals[track.id].solids, x, y, z);
     },
     get total() { return st.total; },
+    /** Spot on the racing line level with your progress, for putting a lost skater back on track. */
+    respawnPoint() {
+      const p = trackPoint(Math.max(0, st.total), 0, track);
+      return { x: p.x, z: p.z, heading: Math.atan2(p.tx, p.tz) };
+    },
     get multi() { return st.multi; },
     setRemoteRows(rows) { st.remoteRows = rows; },
   };

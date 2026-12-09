@@ -1,4 +1,4 @@
-import { CHARACTERS } from './characters.js';
+import { CHARACTERS, isCharacter } from './characters.js';
 
 const KEY = 'pixelplaza.save.v1';
 const FREE_COUNT = 6;
@@ -25,7 +25,14 @@ function freshSave() {
 function load() {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY));
-    if (raw && Array.isArray(raw.unlocked)) return { ...freshSave(), ...raw };
+    if (raw && Array.isArray(raw.unlocked)) {
+      const save = { ...freshSave(), ...raw };
+      // saves from the sticker-character era: keep coins and records, swap in the new roster
+      save.unlocked = save.unlocked.filter(isCharacter);
+      for (const id of freshSave().unlocked) if (!save.unlocked.includes(id)) save.unlocked.push(id);
+      if (!isCharacter(save.character)) save.character = CHARACTERS[0];
+      return save;
+    }
   } catch {
     /* storage blocked or corrupt: start fresh */
   }

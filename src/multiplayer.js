@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { view } from './viewport.js';
 import { TRACKS } from './race.js';
+import { characterThumb, displayName, isCharacter, DEFAULT_CHARACTER } from './characters.js';
 
 export const MAX_PLAYERS = 7;
 const PREFIX = 'pixelplaza-skate-';
@@ -34,7 +35,7 @@ export function createMultiplayer({ scene, createSkaterMesh, labelsLayer, getCha
     hostConn: null, // guest -> host
     conns: new Map(), // host: peerId -> connection
     players: [], // [{ id, name, character }]
-    track: 'stadium',
+    track: 'space',
     laps: 3,
     racing: false,
     sendTimer: 0,
@@ -118,7 +119,8 @@ export function createMultiplayer({ scene, createSkaterMesh, labelsLayer, getCha
       const li = document.createElement('li');
       if (p) {
         const img = document.createElement('img');
-        img.src = `${import.meta.env.BASE_URL}characters/${encodeURIComponent(p.character)}.png`;
+        img.src = characterThumb(p.character);
+        img.title = displayName(p.character);
         img.alt = '';
         const span = document.createElement('span');
         span.textContent = p.name + (p.id === net.myId ? ' (you)' : '');
@@ -242,7 +244,7 @@ export function createMultiplayer({ scene, createSkaterMesh, labelsLayer, getCha
     if (!msg || typeof msg !== 'object') return;
     if (msg.t === 'hello') {
       if (!net.conns.has(conn.peer)) return;
-      const entry = { id: conn.peer, name: String(msg.name || 'Skater').slice(0, 14), character: String(msg.character || 'Baggy') };
+      const entry = { id: conn.peer, name: String(msg.name || 'Skater').slice(0, 14), character: isCharacter(msg.character) ? msg.character : DEFAULT_CHARACTER };
       net.players = net.players.filter((p) => p.id !== conn.peer).concat(entry);
       send(conn, { t: 'welcome', id: conn.peer });
       pushLobby();

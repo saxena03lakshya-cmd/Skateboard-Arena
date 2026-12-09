@@ -1,0 +1,21 @@
+<!doctype html>
+<!-- Dev tool: reports the size (x, y, z) of every kit model so placements can be scaled sensibly. -->
+<html><body><script type="module">
+  import * as THREE from 'three';
+  import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+  const files = (new URLSearchParams(location.search).get("files") || "").split(",").filter(Boolean);
+  const loader = new GLTFLoader();
+  window.__sizes = (async () => {
+    const out = {};
+    for (const f of files) {
+      const g = await loader.loadAsync(f);
+      g.scene.updateMatrixWorld(true);
+      const b = new THREE.Box3().setFromObject(g.scene);
+      const s = b.getSize(new THREE.Vector3());
+      let meshes = 0, mats = new Set();
+      g.scene.traverse((o) => { if (o.isMesh) { meshes++; (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => mats.add(m.name)); } });
+      out[f.split('/').pop()] = [s.x, s.y, s.z, b.min.y, meshes, mats.size].map((v) => +(+v).toFixed(2));
+    }
+    return out;
+  })();
+</script></body></html>

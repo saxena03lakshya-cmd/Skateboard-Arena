@@ -1,0 +1,58 @@
+<!doctype html>
+<!-- Dev tool: renders a picker thumbnail for every monster. Open via the Vite dev server at /tools/thumbs.html;
+     window.__thumbs resolves to { id: pngDataUrl }. Used to (re)generate public/monsters/thumbs/. -->
+<html>
+  <body style="margin:0;background:#222">
+    <script type="module">
+      import * as THREE from 'three';
+      import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+      import { CHARACTERS, characterModel, characterGroup } from '/src/characters.js';
+
+      const SIZE = 256;
+      const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+      renderer.setSize(SIZE, SIZE);
+      renderer.setClearColor(0x000000, 0);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      document.body.appendChild(renderer.domElement);
+      const scene = new THREE.Scene();
+      scene.add(new THREE.HemisphereLight(0xffffff, 0x445066, 1.6));
+      const key = new THREE.DirectionalLight(0xffffff, 1.8);
+      key.position.set(2, 4, 5);
+      scene.add(key);
+      const camera = new THREE.PerspectiveCamera(30, 1, 0.01, 100);
+      const loader = new GLTFLoader();
+
+      async function shoot(id) {
+        const gltf = await loader.loadAsync(characterModel(id));
+        const model = gltf.scene;
+        model.traverse((o) => { if (/pistol|gun/i.test(o.name)) o.visible = false; });
+        const mixer = new THREE.AnimationMixer(model);
+        const idle = gltf.animations.find((c) => /^(Idle|Flying_Idle)$/.test(c.name)) || gltf.animations[0];
+        if (idle) {
+          mixer.clipAction(idle).play();
+          mixer.update(0.35);
+        }
+        scene.add(model);
+        model.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(model);
+        const size = box.getSize(new THREE.Vector3());
+        const centre = box.getCenter(new THREE.Vector3());
+        const radius = Math.max(size.x, size.y, size.z) * 0.62;
+        const dist = radius / Math.sin(THREE.MathUtils.degToRad(15));
+        const dir = new THREE.Vector3(0.45, 0.22, 1).normalize();
+        camera.position.copy(centre).addScaledVector(dir, dist);
+        camera.lookAt(centre);
+        renderer.render(scene, camera);
+        const url = renderer.domElement.toDataURL('image/png');
+        scene.remove(model);
+        return url;
+      }
+
+      window.__thumbs = (async () => {
+        const out = {};
+        for (const id of CHARACTERS) out[id] = await shoot(id);
+        return out;
+      })();
+    </script>
+  </body>
+</html>

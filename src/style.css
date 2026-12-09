@@ -1785,3 +1785,28 @@ body,
 #app.compact .build-tag {
   margin: -4px 0 4px;
 }
+
+
+.track-btn[data-track='space'].active {
+  border-color: #9d7bff;
+  background: rgba(157, 123, 255, 0.2);
+  color: #c7b6ff;
+}
+
+.track-btn[data-track='nature'].active {
+  border-color: #6fbf4a;
+  background: rgba(111, 191, 74, 0.2);
+  color: #a9e08a;
+}
+
+.track-row,
+.mp-opt {
+  flex-wrap: wrap;
+}
+
+.track-row .track-btn,
+.mp-opt .track-btn {
+  min-width: 0;
+  padding-left: 4px;
+  padding-right: 4px;
+}

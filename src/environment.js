@@ -514,6 +514,8 @@ export function createEnvironment({ scene, renderer, hemi, dirLight, parkHalf = 
     flashTimer: 6,
     thunderDelay: -1,
     lift: 1,
+    worldMode: 'city',
+    plazaProps: true,
     lightsOn: 0,
     dayF: 1,
     rainLevel: 0,
@@ -644,6 +646,16 @@ export function createEnvironment({ scene, renderer, hemi, dirLight, parkHalf = 
     hemi.groundColor.copy(PAL.groundNight).lerp(PAL.groundDay, dayF);
     hemi.intensity = lerp(0.7, 0.95, dayF) * (1 - w.overcast * 0.18) + flood * 0.4 + flicker * 1.6;
     if (renderer) renderer.toneMappingExposure = lerp(1.0, 1.15, dayF);
+    if (st.worldMode === 'space') {
+      // a moon base is lit by its own floodlights under a black sky
+      hemi.color.setHex(0xa7b0ff);
+      hemi.groundColor.setHex(0x2a2540);
+      hemi.intensity = Math.max(hemi.intensity, 1.15);
+      dirLight.color.setHex(0xdfe4ff);
+      dirLight.intensity = Math.max(dirLight.intensity, 1.25);
+      sky.starMat.opacity = 1;
+      fog.density = Math.min(fog.density, 0.0012);
+    }
 
     // --- Clouds ---
     cloudSpin.rotation.y += dt * 0.0035 * (0.6 + w.wind);
@@ -778,13 +790,43 @@ export function createEnvironment({ scene, renderer, hemi, dirLight, parkHalf = 
     }
 
     st.rainLevel = w.rain;
+
+    // world modes: the city (stadium, ice, desert), open countryside (woods) or deep space (moon base)
+    if (st.worldMode !== 'city') {
+      skyline.group.visible = false;
+      props.group.visible = false;
+      ferris.group.visible = false;
+      searchlights.group.visible = false;
+      waterAndBridges.group.visible = false;
+      grounds.group.visible = false; // themed worlds lay their own ground
+      if (st.worldMode === 'space') {
+        cloudSpin.visible = false;
+        balloons.group.visible = false;
+      }
+    }
   }
 
   return {
     update,
     setWeather,
     /** Themed arenas bring their own trees and dressing; hide the plaza's palms, flags and lamps. */
+    /** 'city' (default), 'wild' (countryside, no city) or 'space' (no ground, clouds or city; starry sky). */
+    setWorldMode(mode) {
+      st.worldMode = mode;
+      if (mode === 'city') {
+        skyline.group.visible = true;
+        props.group.visible = st.plazaProps;
+        ferris.group.visible = true;
+        waterAndBridges.group.visible = true;
+        grounds.group.visible = true;
+        cloudSpin.visible = true;
+      } else if (mode === 'wild') {
+        grounds.group.visible = true;
+        cloudSpin.visible = true;
+      }
+    },
     setPlazaProps(on) {
+      st.plazaProps = on;
       props.group.visible = on;
     },
     cycleWeather,

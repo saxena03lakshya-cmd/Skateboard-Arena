@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { TRACKS, trackPoint } from './race.js';
+import { placeKit } from './kit.js';
+
+const BASE_URL = (import.meta.env && import.meta.env.BASE_URL) || './';
 
 /*
  * Themed arenas. Each one replaces the stadium's skate obstacles, centrepiece and grandstands
@@ -91,6 +94,73 @@ const ARENAS = {
   },
 };
 
+// Space: low gravity moon base around a giant dome. Nature: lakeside woods.
+ARENAS.space = {
+  wallColor: 0x4b4766,
+  gravity: 0.55,
+  world: 'space',
+  centre: { r: 13, h: 16 },
+  ramps: [
+    { x: 24, z: -18, wid: 7, len: 7, h: 2.4, dir: 'x+' },
+    { x: 38, z: -18, wid: 7, len: 7, h: 2.4, dir: 'x-' },
+    { x: 41, z: 27, wid: 8, len: 10, h: 3.4, dir: 'x+' },
+    { x: -46, z: 22, wid: 8, len: 9, h: 2.8, dir: 'z+' },
+  ],
+  boxes: [
+    { x: -31, z: -12, w: 12, l: 2.4, h: 0.9 },
+    { x: -31, z: -24, w: 12, l: 2.4, h: 0.9 },
+  ],
+  mounds: [
+    { x: 0, z: 37, r: 9, h: 2.6 },
+    { x: -54, z: 38, r: 8, h: 3.0 },
+  ],
+  pyramids: [{ x: 0, z: -63, half: 7, top: 2.4, h: 1.8 }],
+  pillars: [],
+  rails: [
+    { x1: -38, z1: -18, x2: -24, z2: -18, y: 1.05 },
+    { x1: -12, z1: -50, x2: 12, z2: -50, y: 1.05 },
+    { x1: 50, z1: 40, x2: 64, z2: 40, y: 1.05 },
+  ],
+  letters: [
+    [31, 5.2, -18], [0, 6.2, 37], [-31, 3.4, -12], [-31, 2.8, -18], [0, 2.8, -50], [0, 5.0, -63],
+    [52, 7.5, 27], [57, 2.8, 40], [-54, 6.6, 38], [-46, 6.4, 30], [-53.7, 3.0, -31], [53.7, 3.0, -31],
+  ],
+};
+
+ARENAS.nature = {
+  wall: false,
+  gravity: 1,
+  world: 'wild',
+  lake: { x: 0, z: 0, r: 18 },
+  ramps: [
+    { x: -40, z: -34, wid: 7, len: 7, h: 2.2, dir: 'x+' },
+    { x: -26, z: -34, wid: 7, len: 7, h: 2.2, dir: 'x-' },
+    { x: 46, z: -22, wid: 8, len: 9, h: 2.6, dir: 'z-' },
+    { x: 2, z: -66, wid: 8, len: 7, h: 2.0, dir: 'x+' },
+  ],
+  boxes: [
+    { x: 42, z: 14, w: 2.4, l: 12, h: 0.9 },
+    { x: -34, z: 12, w: 2.4, l: 12, h: 0.9 },
+    { x: -30, z: 50, w: 12, l: 2.4, h: 0.9 },
+  ],
+  mounds: [
+    { x: 10, z: 39, r: 8, h: 2.4 },
+    { x: 50, z: -38, r: 7, h: 2.2 },
+    { x: -66, z: -4, r: 7, h: 2.6 },
+    { x: -24, z: -24, r: 5, h: 1.6 },
+  ],
+  pyramids: [],
+  pillars: [],
+  rails: [
+    { x1: 50, z1: 58, x2: 62, z2: 58, y: 1.05 },
+    { x1: -40, z1: 40, x2: -26, z2: 40, y: 1.05 },
+  ],
+  letters: [
+    [-33, 4.8, -34], [10, 5.8, 39], [42, 3.4, 14], [-34, 3.4, 12], [-30, 3.4, 50], [46, 6.0, -28.5],
+    [50, 5.4, -38], [-66, 6.0, -4], [56, 2.8, 58], [-33, 2.8, 40], [8, 4.4, -66], [0, 2.6, 26], [-24, 3.6, -24],
+  ],
+};
+
 const R = 0.65; // skater radius used for collisions
 
 function rampBox(k) {
@@ -135,6 +205,33 @@ function desertMaterials() {
   };
 }
 
+function spaceMaterials() {
+  return {
+    ramp: new THREE.MeshStandardMaterial({ color: 0x8b93a8, roughness: 0.35, metalness: 0.7, flatShading: true }),
+    box: new THREE.MeshStandardMaterial({ color: 0xd8dde6, roughness: 0.4, metalness: 0.6, emissive: 0x2a6cff, emissiveIntensity: 0.12 }),
+    mound: new THREE.MeshStandardMaterial({ color: 0x5b5672, roughness: 1, flatShading: true }),
+    pyramid: new THREE.MeshStandardMaterial({ color: 0x3b4152, roughness: 0.4, metalness: 0.6, emissive: 0x00e5ff, emissiveIntensity: 0.18, flatShading: true }),
+    pillar: new THREE.MeshStandardMaterial({ color: 0x6a6585, roughness: 0.9, flatShading: true }),
+    rail: new THREE.MeshStandardMaterial({ color: 0xbff7ff, roughness: 0.2, metalness: 0.8, emissive: 0x00e5ff, emissiveIntensity: 0.9 }),
+    post: new THREE.MeshStandardMaterial({ color: 0x2b3142, roughness: 0.5, metalness: 0.7 }),
+  };
+}
+
+function natureMaterials() {
+  const bark = new THREE.TextureLoader().load(`${BASE_URL}kits/nature/Rocks.jpg`);
+  bark.colorSpace = THREE.SRGBColorSpace;
+  bark.wrapS = bark.wrapT = THREE.RepeatWrapping;
+  return {
+    ramp: new THREE.MeshStandardMaterial({ color: 0x9a6a3f, roughness: 0.85, flatShading: true }),
+    box: new THREE.MeshStandardMaterial({ color: 0x7a5230, roughness: 0.95 }),
+    mound: new THREE.MeshStandardMaterial({ color: 0x6f9a45, roughness: 1, flatShading: true }),
+    pyramid: new THREE.MeshStandardMaterial({ color: 0x8f8a7a, roughness: 0.95, flatShading: true }),
+    pillar: new THREE.MeshStandardMaterial({ map: bark, color: 0xb9b2a4, roughness: 0.95, flatShading: true }),
+    rail: new THREE.MeshStandardMaterial({ color: 0x6b4a2b, roughness: 0.6, metalness: 0.3 }),
+    post: new THREE.MeshStandardMaterial({ color: 0x4a3626, roughness: 0.9 }),
+  };
+}
+
 function wedgeGeometry(wid, len, h) {
   // rises along +z
   const hw = wid / 2;
@@ -170,7 +267,10 @@ export function createArena(id, parkHalf) {
   const track = TRACKS[id];
   const group = new THREE.Group();
   group.visible = false;
-  const mats = id === 'ice' ? iceMaterials() : desertMaterials();
+  // the dome and the lake are drawn by their own scenery; these are just their collision edges
+  if (def.centre) def.pillars = [...def.pillars, { x: 0, z: 0, r: def.centre.r, h: def.centre.h, hidden: true }];
+  if (def.lake) def.pillars = [...def.pillars, { x: def.lake.x, z: def.lake.z, r: def.lake.r, h: 60, hidden: true }];
+  const mats = { ice: iceMaterials, desert: desertMaterials, space: spaceMaterials, nature: natureMaterials }[id]();
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const v = new THREE.Vector3();
@@ -218,6 +318,7 @@ export function createArena(id, parkHalf) {
     group.add(mesh);
   }
   def.pillars.forEach((p, i) => {
+    if (p.hidden) return;
     const geo =
       id === 'ice'
         ? new THREE.ConeGeometry(p.r, p.h, 6).translate(0, p.h / 2, 0)
@@ -346,30 +447,32 @@ export function createArena(id, parkHalf) {
     return Math.sqrt(best);
   };
 
-  /* ---------- surroundings: a ring of cliffs in place of the grandstands ---------- */
-  const wallGeo = id === 'ice' ? new THREE.IcosahedronGeometry(1, 0) : new THREE.DodecahedronGeometry(1, 0);
-  const wallMat = new THREE.MeshStandardMaterial({ color: def.wallColor, roughness: id === 'ice' ? 0.35 : 0.95, metalness: id === 'ice' ? 0.15 : 0, flatShading: true });
-  const wallSpots = [];
-  const edge = parkHalf + 9;
-  for (let s = -edge; s <= edge; s += 7) {
-    wallSpots.push([s, -edge], [s, edge], [-edge, s], [edge, s]);
-    wallSpots.push([s + 3.5, -edge - 9], [s + 3.5, edge + 9], [-edge - 9, s + 3.5], [edge + 9, s + 3.5]);
+  if (def.wall !== false) {
+    /* ---------- surroundings: a ring of cliffs in place of the grandstands ---------- */
+    const wallGeo = id === 'ice' ? new THREE.IcosahedronGeometry(1, 0) : new THREE.DodecahedronGeometry(1, 0);
+    const wallMat = new THREE.MeshStandardMaterial({ color: def.wallColor, roughness: id === 'ice' ? 0.35 : 0.95, metalness: id === 'ice' ? 0.15 : 0, flatShading: true });
+    const wallSpots = [];
+    const edge = parkHalf + 9;
+    for (let s = -edge; s <= edge; s += 7) {
+      wallSpots.push([s, -edge], [s, edge], [-edge, s], [edge, s]);
+      wallSpots.push([s + 3.5, -edge - 9], [s + 3.5, edge + 9], [-edge - 9, s + 3.5], [edge + 9, s + 3.5]);
+    }
+    const walls = new THREE.InstancedMesh(wallGeo, wallMat, wallSpots.length);
+    const tint = new THREE.Color();
+    wallSpots.forEach(([x, z], i) => {
+      const back = i % 2;
+      const hgt = (back ? 15 : 9) + rnd(i) * (back ? 14 : 8);
+      sc.set(6 + rnd(i + 1) * 4, hgt, 6 + rnd(i + 2) * 4);
+      q.setFromAxisAngle(yAxis, rnd(i + 3) * 6);
+      m.compose(v.set(x + (rnd(i + 4) - 0.5) * 3, hgt * 0.3, z + (rnd(i + 5) - 0.5) * 3), q, sc);
+      walls.setMatrixAt(i, m);
+      walls.setColorAt(i, tint.setScalar(0.8 + rnd(i + 6) * 0.3));
+    });
+    walls.castShadow = true;
+    walls.receiveShadow = true;
+    walls.frustumCulled = false;
+    group.add(walls);
   }
-  const walls = new THREE.InstancedMesh(wallGeo, wallMat, wallSpots.length);
-  const tint = new THREE.Color();
-  wallSpots.forEach(([x, z], i) => {
-    const back = i % 2;
-    const hgt = (back ? 15 : 9) + rnd(i) * (back ? 14 : 8);
-    sc.set(6 + rnd(i + 1) * 4, hgt, 6 + rnd(i + 2) * 4);
-    q.setFromAxisAngle(yAxis, rnd(i + 3) * 6);
-    m.compose(v.set(x + (rnd(i + 4) - 0.5) * 3, hgt * 0.3, z + (rnd(i + 5) - 0.5) * 3), q, sc);
-    walls.setMatrixAt(i, m);
-    walls.setColorAt(i, tint.setScalar(0.8 + rnd(i + 6) * 0.3));
-  });
-  walls.castShadow = true;
-  walls.receiveShadow = true;
-  walls.frustumCulled = false;
-  group.add(walls);
 
   /* ---------- theme dressing inside the arena ---------- */
   const free = (x, z, rad) => Math.max(Math.abs(x), Math.abs(z)) < parkHalf - 4 && !occupied(x, z, rad) && laneDistance(x, z) > 8 + rad;
@@ -384,6 +487,183 @@ export function createArena(id, parkHalf) {
   };
 
   const pillars = []; // extra solid dressing gets added to collisions too
+  const solid = (x, z, r, h) => def.pillars.push({ x, z, r, h }); // added immediately, so later scatters avoid it
+  const pick = (list, r) => list[Math.floor(r * list.length) % list.length];
+  const byType = (spots, types, make) => {
+    const groups = {};
+    spots.forEach((spot, i) => {
+      const t = pick(types, rnd(i * 7.3 + spot[2] * 3));
+      (groups[t] = groups[t] || []).push(make(spot, i, t));
+    });
+    return groups;
+  };
+  let update = () => {};
+
+  function horizonGround(color) {
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(700, 64), new THREE.MeshStandardMaterial({ color, roughness: 1 }));
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -0.12;
+    ground.receiveShadow = true;
+    group.add(ground);
+  }
+
+  function buildSpaceScenery() {
+    horizonGround(0x3a3550);
+    // the giant dome at the centre of the orbit
+    placeKit(group, 'space', 'GeodesicDome', [{ x: 0, z: 0, s: 3 }]);
+    // parked spaceships in the corners, a moon base along the north and west
+    const ships = [
+      ['Spaceship_RaeTheRedPanda', -66, -66, 1.0, 0.7, 5.4],
+      ['Spaceship_FinnTheFrog', 66, -66, 1.0, -0.8, 5.6],
+      ['Spaceship_FernandoTheFlamingo', 66, 66, 1.0, 2.4, 5.4],
+      ['Spaceship_BarbaraTheBee', -66, 66, 1.2, -2.3, 4.2],
+    ];
+    for (const [n, x, z, sc, rot, r] of ships) {
+      placeKit(group, 'space', n, [{ x, z, y: n.includes('Barbara') ? 2.2 : 1.2, s: sc, rot }]);
+      solid(x, z, r, 6);
+    }
+    const base = [
+      ['House_Long', -30, -73, 1.3, Math.PI / 2, 4.2], ['House_Cylinder', -14, -72, 1.3, 0, 3.8], ['Base_Large', 14, -71, 1.1, 0, 4.6],
+      ['Building_L', 34, -72, 1.1, Math.PI, 4.4], ['SolarPanel_Structure', -73, -42, 1.3, 0, 2.8], ['SolarPanel_Structure', -73, -26, 1.3, 0, 2.8],
+      ['House_Single', -73, -8, 1.3, Math.PI / 2, 2.8], ['GeodesicDome', 73, -40, 0.9, 0, 3.9], ['SolarPanel_Structure', 73, -16, 1.3, 0, 2.8],
+      ['House_Open', 73, 6, 1.3, -Math.PI / 2, 2.8], ['Rock_Large_1', -30, 73, 1.2, 0.4, 4.6], ['Rock_Large_3', 30, 73, 1.3, 1.2, 3.6],
+      ['Rock_Large_2', 0, 75, 1.0, 2.0, 4.2],
+    ];
+    for (const [n, x, z, sc, rot, r] of base) {
+      placeKit(group, 'space', n, [{ x, z, s: sc, rot }]);
+      solid(x, z, r, 6);
+    }
+    placeKit(group, 'space', 'Roof_Radar', [{ x: -14, z: -72, s: 1.3 }]);
+    placeKit(group, 'space', 'Roof_Antenna', [{ x: -30, z: -73, s: 1.3 }]);
+    // parked rovers in the open pockets
+    for (const [n, x, z, rot] of [['Rover_1', 60, 14, 0.4], ['Rover_Round', -60, 16, -0.6], ['Rover_2', 22, -60, 1.9]]) {
+      placeKit(group, 'space', n, [{ x, z, s: 0.85, rot }]);
+      solid(x, z, 2.6, 4);
+    }
+    // alien plants
+    const trees = scatter(26, 1.6, 301);
+    const treeGroups = byType(trees, ['Tree_Light_1', 'Tree_Light_2', 'Tree_Spiral_1', 'Tree_Spiral_2', 'Tree_Swirl_1', 'Tree_Blob_1', 'Tree_Blob_2', 'Tree_Floating_1', 'Tree_Lava_1'], ([x, z, r], i, t) => {
+      const sc = 0.9 + r * 0.6;
+      solid(x, z, (t.startsWith('Tree_Blob') ? 1.3 : 0.7) * sc, 5);
+      return { x, z, s: sc, rot: r * 6 };
+    });
+    for (const [t, items] of Object.entries(treeGroups)) placeKit(group, 'space', t, items);
+    const rocks = scatter(18, 1.8, 337);
+    const rockGroups = byType(rocks, ['Rock_1', 'Rock_2', 'Rock_3', 'Rock_4'], ([x, z, r]) => {
+      const sc = 0.6 + r * 0.6;
+      solid(x, z, 1.3 * sc, 3 * sc);
+      return { x, z, s: sc, rot: r * 6 };
+    });
+    for (const [t, items] of Object.entries(rockGroups)) placeKit(group, 'space', t, items);
+    const flora = scatter(40, 0.4, 359);
+    const floraGroups = byType(flora, ['Plant_1', 'Plant_2', 'Plant_3', 'Bush_1', 'Bush_2', 'Grass_1'], ([x, z, r]) => ({ x, z, s: 0.7 + r * 0.5, rot: r * 6 }));
+    for (const [t, items] of Object.entries(floraGroups)) placeKit(group, 'space', t, items, { shadows: false });
+    // craters scuffed into the regolith
+    const craterMat = new THREE.MeshStandardMaterial({ color: 0x2a2738, roughness: 1, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0x7a7494, roughness: 1, transparent: true, opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
+    scatter(16, 2.5, 373).forEach(([x, z, r]) => {
+      const rad = 1.8 + r * 3;
+      const pit = new THREE.Mesh(new THREE.CircleGeometry(rad, 18), craterMat);
+      pit.rotation.x = -Math.PI / 2;
+      pit.position.set(x, 0.03, z);
+      const rim = new THREE.Mesh(new THREE.RingGeometry(rad, rad * 1.25, 18), rimMat);
+      rim.rotation.x = -Math.PI / 2;
+      rim.position.set(x, 0.031, z);
+      group.add(pit, rim);
+    });
+    // planets hanging in the black sky, drifting slowly round
+    const sky = new THREE.Group();
+    group.add(sky);
+    const planets = [
+      ['Planet_10', 260, 140, 0.2, 34], ['Planet_1', 330, 90, 1.4, 22], ['Planet_5', 300, 170, 2.6, 28], ['Planet_3', 380, 60, 3.4, 18],
+      ['Planet_6', 280, 110, 4.3, 20], ['Planet_8', 350, 200, 5.2, 26], ['Planet_2', 420, 120, 5.9, 30],
+    ];
+    for (const [n, dist, y, ang, sc] of planets) placeKit(sky, 'space', n, [{ x: Math.sin(ang) * dist, z: Math.cos(ang) * dist, y, s: sc, rot: ang }], { shadows: false, noFog: true });
+    update = (dt) => {
+      sky.rotation.y += dt * 0.004;
+    };
+  }
+
+  function buildNatureScenery() {
+    horizonGround(0x6e9f4a);
+    // the lake: water, a sandy shore, rocks and reeds round the edge
+    const { x: lx, z: lz, r: lr } = def.lake;
+    const water = new THREE.Mesh(
+      new THREE.CircleGeometry(lr, 48),
+      new THREE.MeshStandardMaterial({ color: 0x2f8fb8, roughness: 0.08, metalness: 0.35, transparent: true, opacity: 0.92, polygonOffset: true, polygonOffsetFactor: -4 })
+    );
+    water.rotation.x = -Math.PI / 2;
+    water.position.set(lx, 0.05, lz);
+    const shore = new THREE.Mesh(new THREE.RingGeometry(lr - 0.5, lr + 2.4, 48), new THREE.MeshStandardMaterial({ color: 0xd8c08a, roughness: 1, polygonOffset: true, polygonOffsetFactor: -3 }));
+    shore.rotation.x = -Math.PI / 2;
+    shore.position.set(lx, 0.04, lz);
+    group.add(water, shore);
+    const shoreRocks = [];
+    const reeds = [];
+    for (let i = 0; i < 26; i++) {
+      const a = (i / 26) * Math.PI * 2 + rnd(i) * 0.2;
+      const rr = lr + 0.6 + rnd(i + 3) * 1.4;
+      (i % 3 ? reeds : shoreRocks).push({ x: lx + Math.sin(a) * rr, z: lz + Math.cos(a) * rr, s: 0.8 + rnd(i + 5) * 0.9, rot: rnd(i) * 6 });
+    }
+    const rockGeo = new THREE.DodecahedronGeometry(1, 0);
+    const rockMesh = new THREE.InstancedMesh(rockGeo, mats.pillar, shoreRocks.length);
+    shoreRocks.forEach((p, i) => {
+      m.compose(v.set(p.x, p.s * 0.25, p.z), q.setFromAxisAngle(yAxis, p.rot), sc.set(p.s * 1.3, p.s * 0.6, p.s));
+      rockMesh.setMatrixAt(i, m);
+    });
+    rockMesh.castShadow = true;
+    group.add(rockMesh);
+    placeKit(group, 'nature', 'Grass_Large_Extruded', reeds.map((p) => ({ ...p, s: p.s * 2.2 })), { shadows: false });
+
+    // trees in the open ground, with solid trunks
+    const trees = scatter(38, 2.2, 401);
+    const treeGroups = byType(trees, ['BirchTree_1', 'BirchTree_4', 'MapleTree_1', 'MapleTree_4', 'BirchTree_1'], ([x, z, r], i, t) => {
+      const s2 = { BirchTree_1: 1.5, BirchTree_4: 1.7, MapleTree_1: 1.1, MapleTree_4: 1.7 }[t] * (0.85 + r * 0.35);
+      solid(x, z, 0.55 * s2, 7);
+      return { x, z, s: s2, rot: r * 6 };
+    });
+    for (const [t, items] of Object.entries(treeGroups)) placeKit(group, 'nature', t, items);
+    const dead = scatter(6, 1.6, 433);
+    const deadGroups = byType(dead, ['DeadTree_1', 'DeadTree_3', 'DeadTree_5', 'DeadTree_9'], ([x, z, r]) => {
+      const s2 = 1.1 + r * 0.4;
+      solid(x, z, 0.5 * s2, 5);
+      return { x, z, s: s2, rot: r * 6 };
+    });
+    for (const [t, items] of Object.entries(deadGroups)) placeKit(group, 'nature', t, items);
+    // a dense wood just beyond the playable edge stands in for walls
+    const ring = [];
+    const edge = parkHalf + 3;
+    for (let k = 0; k < 2; k++) {
+      for (let s3 = -edge - 6; s3 <= edge + 6; s3 += 6.5) {
+        const off = edge + k * 7 + 2;
+        for (const [x, z] of [[s3, -off], [s3, off], [-off, s3], [off, s3]]) ring.push([x + (rnd(ring.length) - 0.5) * 3, z + (rnd(ring.length + 9) - 0.5) * 3, rnd(ring.length + 4)]);
+      }
+    }
+    const ringGroups = byType(ring, ['BirchTree_1', 'MapleTree_1', 'BirchTree_4', 'MapleTree_4'], ([x, z, r], i, t) => ({ x, z, s: { BirchTree_1: 1.7, BirchTree_4: 1.9, MapleTree_1: 1.3, MapleTree_4: 1.9 }[t] * (0.85 + r * 0.4), rot: r * 6 }));
+    for (const [t, items] of Object.entries(ringGroups)) placeKit(group, 'nature', t, items, { shadows: false });
+    // bushes (solid) and flowers / grass tufts (not solid)
+    const bushes = scatter(26, 1.1, 457);
+    const bushGroups = byType(bushes, ['Bush', 'Bush_Flowers', 'Bush_Large', 'Bush_Large_Flowers', 'Bush_Small', 'Bush_Small_Flowers'], ([x, z, r]) => {
+      const s2 = 0.9 + r * 0.5;
+      solid(x, z, 0.85 * s2, 1.6 * s2);
+      return { x, z, y: 0.5 * s2, s: s2, rot: r * 6 };
+    });
+    for (const [t, items] of Object.entries(bushGroups)) placeKit(group, 'nature', t, items);
+    const tufts = scatter(120, 0.15, 491);
+    const tuftGroups = byType(tufts, ['Flower_1_Clump', 'Flower_2_Clump', 'Flower_3_Clump', 'Flower_4_Clump', 'Flower_5_Clump', 'Grass_Large', 'Grass_Small', 'Grass_Large'], ([x, z, r]) => ({ x, z, s: 1.6 + r * 1.4, rot: r * 6 }));
+    for (const [t, items] of Object.entries(tuftGroups)) placeKit(group, 'nature', t, items, { shadows: false });
+    // a few boulders out in the meadow
+    const boulders = scatter(10, 1.6, 523);
+    const bMesh = new THREE.InstancedMesh(rockGeo, mats.pillar, boulders.length);
+    boulders.forEach(([x, z, r], i) => {
+      const s2 = 1.1 + r * 0.9;
+      m.compose(v.set(x, s2 * 0.5, z), q.setFromAxisAngle(yAxis, r * 6), sc.set(s2 * 1.2, s2 * 0.9, s2));
+      bMesh.setMatrixAt(i, m);
+      solid(x, z, s2 * 1.15, s2 * 1.4);
+    });
+    bMesh.castShadow = true;
+    group.add(bMesh);
+  }
   if (id === 'ice') {
     // snowy pines
     const pines = scatter(34, 1.6, 11);
@@ -435,7 +715,7 @@ export function createArena(id, parkHalf) {
       pond.position.set(x, 0.03, z);
       group.add(pond);
     });
-  } else {
+  } else if (id === 'desert') {
     // saguaro cacti
     const cacti = scatter(30, 1.2, 17);
     const trunkGeo = new THREE.CylinderGeometry(0.45, 0.52, 4.2, 8).translate(0, 2.1, 0);
@@ -513,6 +793,10 @@ export function createArena(id, parkHalf) {
     });
     colMesh.castShadow = true;
     group.add(colMesh);
+  } else if (id === 'space') {
+    buildSpaceScenery();
+  } else if (id === 'nature') {
+    buildNatureScenery();
   }
   def.pillars = [...def.pillars, ...pillars];
 
@@ -541,5 +825,5 @@ export function createArena(id, parkHalf) {
   }
   for (const p of def.pyramids) coins.push([p.x, p.h + 1.2, p.z], [p.x + 5, height(p.x + 5, p.z) + 1, p.z], [p.x - 5, height(p.x - 5, p.z) + 1, p.z]);
 
-  return { id, group, height, collide, rail, occupied, layout: { coins, letters: def.letters } };
+  return { id, group, height, collide, rail, occupied, update: (dt) => update(dt), gravity: def.gravity || 1, world: def.world || 'city', layout: { coins, letters: def.letters } };
 }

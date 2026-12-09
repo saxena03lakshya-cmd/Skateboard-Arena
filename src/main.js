@@ -2,9 +2,9 @@ import './style.css';
 import * as THREE from 'three';
 import { createSalesGlobe } from './globe.js';
 import { createSkatepark } from './park.js';
-import { createSkaterMesh, createGhostSkaters } from './skater.js';
+import { createSkaterMesh, createGhostSkaters, updateSkaters, preloadCharacters } from './skater.js';
 import { SkateAudio } from './audio.js';
-import { CHARACTERS } from './characters.js';
+import { CHARACTERS, DEFAULT_CHARACTER, characterThumb, displayName } from './characters.js';
 import { createEnvironment } from './environment.js';
 import { createStadiumArena } from './stadium.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -86,9 +86,10 @@ scene.add(stadium.group);
 const globe = createSalesGlobe();
 scene.add(globe.group);
 
-const player = createSkaterMesh({ character: 'Baggy' });
+const player = createSkaterMesh({ character: DEFAULT_CHARACTER });
 scene.add(player.root);
 
+preloadCharacters(['flying-Ghost', 'blob-Mushnub', 'blob-Wizard', 'big-Bunny']);
 const ghosts = createGhostSkaters(scene);
 const audio = new SkateAudio();
 const progress = createProgression();
@@ -101,10 +102,15 @@ const STADIUM_SOLIDS = [
   ...[[-55, -24], [55, -24], [-26, 56], [26, 56]].map(([x, z]) => ({ x: x * WORLD_SCALE, z: z * WORLD_SCALE, r: 0.3, h: 12 })), // banner poles
 ];
 
-const game = { hitCooldown: 0, checkImpact: false, predX: 0, predZ: 0, themedArena: false, shownTrack: 'stadium', mode: 'tricks', difficulty: 'medium', track: 'stadium', laps: 3, padBoost: 0, lastRaceRows: '', offLane: false, themed: false };
+const game = { gravity: 1, hitCooldown: 0, checkImpact: false, predX: 0, predZ: 0, themedArena: false, shownTrack: 'stadium', mode: 'tricks', difficulty: 'medium', track: 'space', laps: 3, padBoost: 0, lastRaceRows: '', offLane: false, themed: false };
 // Ice and desert are their own arenas: different obstacles, centrepiece and surroundings
-const arenas = { ice: createArena('ice', PARK_HALF), desert: createArena('desert', PARK_HALF) };
-scene.add(arenas.ice.group, arenas.desert.group);
+const arenas = {
+  space: createArena('space', PARK_HALF),
+  nature: createArena('nature', PARK_HALF),
+  ice: createArena('ice', PARK_HALF),
+  desert: createArena('desert', PARK_HALF),
+};
+for (const a of Object.values(arenas)) scene.add(a.group);
 const race = createRace({ scene, park, createSkaterMesh, labelsLayer: document.getElementById('labels-layer'), arenas });
 
 /** Switch the whole arena: obstacles, lane, pickups, and whether the stadium and globe are there. */
@@ -117,6 +123,8 @@ function showTrack(id) {
     stadium.group.visible = !themed;
     globe.group.visible = !themed;
     env.setPlazaProps(!themed);
+    env.setWorldMode(themed ? arenas[trk.id].world : 'city');
+    game.gravity = themed ? arenas[trk.id].gravity : 1;
     pickups.setLayout(themed ? arenas[trk.id].layout : null);
   }
   return trk;
@@ -148,7 +156,7 @@ const image2dCache = new Map();
 function get2dSprite(name) {
   if (image2dCache.has(name)) return image2dCache.get(name);
   const img = new Image();
-  img.src = `${ASSETS}characters/${encodeURIComponent(name)}.png`;
+  img.src = characterThumb(name);
   image2dCache.set(name, img);
   return img;
 }
@@ -156,7 +164,7 @@ function get2dSprite(name) {
 // Game state
 const state = {
   started: false,
-  character: 'Baggy',
+  character: DEFAULT_CHARACTER,
   x: 0,
   y: 0,
   z: 18,
@@ -267,7 +275,7 @@ function refreshCoins() {
     const locked = !progress.isUnlocked(name);
     el.classList.toggle('locked', locked);
     el.classList.toggle('affordable', locked && coins >= priceOf(name));
-    el.title = locked ? `${name} — ${priceOf(name)} coins` : name;
+    el.title = locked ? `${displayName(name)} — ${priceOf(name)} coins` : displayName(name);
   });
 }
 
@@ -296,8 +304,8 @@ function chooseCharacter(name, el) {
 function selectCharacter(name) {
   state.character = name;
   player.setCharacter(name);
-  selectedCharNameEl.textContent = name;
-  charLabelEl.textContent = name;
+  selectedCharNameEl.textContent = displayName(name);
+  charLabelEl.textContent = displayName(name);
   get2dSprite(name);
   charGridEl.querySelectorAll('.char-option').forEach((el) => {
     el.classList.toggle('active', el.dataset.char === name);
@@ -309,11 +317,11 @@ for (const name of CHARACTERS) {
   btn.type = 'button';
   btn.className = `char-option${name === state.character ? ' active' : ''}`;
   btn.dataset.char = name;
-  btn.title = name;
-  btn.setAttribute('aria-label', name);
+  btn.title = displayName(name);
+  btn.setAttribute('aria-label', displayName(name));
   const img = document.createElement('img');
-  img.src = `${ASSETS}characters/${encodeURIComponent(name)}.png`;
-  img.alt = name;
+  img.src = characterThumb(name);
+  img.alt = displayName(name);
   img.loading = 'lazy';
   btn.appendChild(img);
   btn.dataset.price = priceOf(name);
@@ -338,7 +346,7 @@ function openSkaters() {
   appEl.classList.remove('on-fire');
   audio.stopMusic();
   resultsOverlay.classList.add('hidden');
-  selectedCharNameEl.textContent = state.character;
+  selectedCharNameEl.textContent = displayName(state.character);
   refreshCoins();
   startOverlay.classList.remove('hidden');
 }
@@ -464,6 +472,28 @@ if (import.meta.env.PROD) {
     .catch(() => {});
 }
 
+/** Drop the skater back on the racing line where they had got to, pointing the right way. */
+function backOnTrack() {
+  const p = race.respawnPoint();
+  state.x = p.x;
+  state.z = p.z;
+  state.y = park.getGroundHeight(p.x, p.z);
+  state.vy = 0;
+  state.onGround = true;
+  state.grinding = false;
+  state.heading = p.heading;
+  state.moveHeading = p.heading;
+  state.speed = Math.max(Math.abs(state.speed), 12);
+  state.flipRoll = state.flipRollTarget;
+  state.flipYaw = state.flipYawTarget;
+  state.stun = 0;
+  game.lostTime = 0;
+  game.stuckTime = 0;
+  camera.position.set(p.x - Math.sin(p.heading) * 9.5, state.y + 4.8, p.z - Math.cos(p.heading) * 9.5);
+  sparks.burst(p.x, state.y, p.z, 16, 0x8fd3ff, 4);
+  showBanner('BACK ON TRACK');
+}
+
 function flashCount(text) {
   raceCountEl.textContent = text;
   raceCountEl.classList.remove('show');
@@ -496,7 +526,7 @@ function showResults(cfg) {
     unlockEl.textContent = 'Every skater unlocked.';
     unlockEl.classList.remove('ready');
   } else if (progress.save.coins >= nu.price) {
-    unlockEl.textContent = `You can afford a new skater: ${nu.name} (${nu.price})`;
+    unlockEl.textContent = `You can afford a new skater: ${displayName(nu.name)} (${nu.price})`;
     unlockEl.classList.add('ready');
   } else {
     unlockEl.textContent = `${nu.price - progress.save.coins} coins to the next skater`;
@@ -767,9 +797,9 @@ function bail(label = 'BAILED') {
   state.comboTimer = 0;
   state.flipRoll = state.flipRollTarget;
   state.flipYaw = state.flipYawTarget;
-  state.speed *= 0.2;
-  state.stun = 0.7;
-  state.shake = 0.7;
+  state.speed *= 0.6; // softened: keep most of your speed and get going again quickly
+  state.stun = 0.25;
+  state.shake = 0.3;
   run.bails += 1;
   if (run.fire <= 0) run.hype = Math.max(0, run.hype - 0.3);
   audio.bail();
@@ -896,6 +926,14 @@ function resetSkater() {
   state.flipYaw = 0;
   state.flipRollTarget = 0;
   state.flipYawTarget = 0;
+  // themed maps start you on their track (the plaza centre is a dome or a lake)
+  if (game.themedArena) {
+    const p = trackPoint(4, 0, race.track);
+    state.x = p.x;
+    state.z = p.z;
+    state.heading = Math.atan2(p.tx, p.tz);
+    state.moveHeading = state.heading;
+  }
 }
 
 // Input listeners
@@ -925,7 +963,8 @@ window.addEventListener('keydown', (e) => {
     state.camMode = (state.camMode + 1) % camModes.length;
     camLabelEl.textContent = camModes[state.camMode];
   } else if (e.code === 'KeyR') {
-    resetSkater();
+    if (race.active) backOnTrack();
+    else resetSkater();
   } else if (e.code === 'KeyH') {
     setHudHidden(!appEl.classList.contains('hud-hidden'));
   } else if (e.code === 'KeyM') {
@@ -972,7 +1011,8 @@ document.getElementById('btn-time').addEventListener('click', (e) => {
 
 document.getElementById('btn-reset').addEventListener('click', (e) => {
   e.currentTarget.blur();
-  resetSkater();
+  if (race.active) backOnTrack();
+  else resetSkater();
 });
 
 // Virtual joystick: push in any direction and the skater carves that way, relative to the camera.
@@ -1150,6 +1190,13 @@ function animate(now) {
       }
     }
     if (info.wrongWay) showBanner('WRONG WAY', 'bail');
+    // lost: well off the line, or stuck against something, for a couple of seconds -> back on track
+    if (info.phase === 'racing') {
+      game.lostTime = info.onLane ? 0 : (game.lostTime || 0) + dt;
+      const pushing = keys.has('KeyW') || keys.has('ArrowUp') || joy.active;
+      game.stuckTime = pushing && Math.abs(state.speed) < 3 ? (game.stuckTime || 0) + dt : 0;
+      if (game.lostTime > 2.5 || game.stuckTime > 1.5) backOnTrack();
+    }
     game.offLane = info.phase === 'racing' && !info.onLane;
     const posLabel = ORD[info.place];
     if (racePosEl.textContent !== posLabel) {
@@ -1174,7 +1221,7 @@ function animate(now) {
 
   state.stun = Math.max(0, state.stun - dt);
   if (state.started && state.stun > 0) {
-    state.speed *= Math.pow(0.05, dt);
+    state.speed *= Math.pow(0.45, dt);
   } else if (state.started) {
     const turnSpeed = state.onGround ? 2.6 : 3.4;
     if (joySteer !== 0) state.heading += joySteer * dt;
@@ -1237,7 +1284,7 @@ function animate(now) {
     const groundY = park.getGroundHeight(state.x, state.z);
 
     if (!state.onGround) {
-      state.vy -= 28 * dt;
+      state.vy -= 28 * game.gravity * dt;
       state.y += state.vy * dt;
 
       // Check rail grind on descent
@@ -1303,7 +1350,7 @@ function animate(now) {
       if (headOn > 0.04) {
         // softened: you still can't pass through, but a hit only takes part of your speed and never wipes you out
         const impact = Math.abs(state.speed) * headOn;
-        state.speed *= 1 - 0.45 * headOn;
+        state.speed *= 1 - 0.3 * headOn;
         // glance off: turn the board along the surface so you keep rolling instead of sticking to it
         if (headOn < 0.92) {
           const nx = px / push;
@@ -1314,7 +1361,7 @@ function animate(now) {
           const tx = dx - nx * along;
           const tz = dz - nz * along;
           const slide = Math.atan2(tx * sgn, tz * sgn);
-          const turn = Math.atan2(Math.sin(slide - state.heading), Math.cos(slide - state.heading)) * 0.7;
+          const turn = Math.atan2(Math.sin(slide - state.heading), Math.cos(slide - state.heading)) * 0.85;
           state.heading += turn;
           state.moveHeading += turn;
         }
@@ -1355,8 +1402,7 @@ function animate(now) {
     else state.charge = Math.min(1, state.charge + dt / 0.55);
   }
   const crouch = state.charging ? state.charge : 0;
-  player.sprite.scale.y = 2.05 * (1 - 0.24 * crouch);
-  player.sprite.position.y = 1.02 - 0.24 * crouch;
+  player.setCrouch(crouch);
 
   // Coins and letters
   for (const ev of pickups.update(dt, elapsed, state.x, state.y, state.z, (run.active || race.active) && state.started)) {
@@ -1432,17 +1478,34 @@ function animate(now) {
   // Update AI ghost skaters & their floating tags
   for (const g of ghosts) {
     // the cruising skaters step aside while a race is on
-    g.mesh.root.visible = !race.active && !game.themedArena;
-    if (race.active || game.themedArena) {
+    g.mesh.root.visible = !race.active;
+    if (race.active) {
       g.tag.style.display = 'none';
       continue;
     }
-    const angle = elapsed * g.speed + g.phase;
-    const gx = Math.cos(angle) * g.radius;
-    const gz = Math.sin(angle) * g.radius;
-    const gy = Math.abs(Math.sin(elapsed * 2.1 + g.phase)) > 0.92 ? 1.1 : 0;
+    let gx;
+    let gz;
+    let gy;
+    if (game.themedArena) {
+      // on the themed maps they cruise the track (always clear of the dome, lake and obstacles),
+      // spread out round the lap, some each way, drifting across the lane
+      const trk = race.track;
+      const dir = g.speed > 0 ? 1 : -1;
+      const s = g.phase * (trk.length / 6.3) + dir * elapsed * Math.abs(g.speed) * 32;
+      const p = trackPoint(s, Math.sin(elapsed * 0.4 + g.phase) * 2.6, trk);
+      gx = p.x;
+      gz = p.z;
+      const ground = park.getGroundHeight(gx, gz);
+      gy = ground + (Math.abs(Math.sin(elapsed * 1.7 + g.phase)) > 0.94 ? 1.1 * (game.gravity < 1 ? 1.8 : 1) : 0);
+      g.mesh.root.rotation.y = Math.atan2(p.tx * dir, p.tz * dir);
+    } else {
+      const angle = elapsed * g.speed + g.phase;
+      gx = Math.cos(angle) * g.radius;
+      gz = Math.sin(angle) * g.radius;
+      gy = Math.abs(Math.sin(elapsed * 2.1 + g.phase)) > 0.92 ? 1.1 : 0;
+      g.mesh.root.rotation.y = -angle + (g.speed > 0 ? 0 : Math.PI);
+    }
     g.mesh.root.position.set(gx, gy, gz);
-    g.mesh.root.rotation.y = -angle + (g.speed > 0 ? 0 : Math.PI);
 
     if (renderer) {
       projVec.set(gx, gy + 2.4, gz).project(camera);
@@ -1506,6 +1569,8 @@ function animate(now) {
     state.shake *= Math.pow(0.004, dt);
   }
 
+  updateSkaters(dt);
+  if (game.themedArena) arenas[game.shownTrack].update(dt);
   env.update(dt, elapsed, camera);
   stadium.update(elapsed, env.wind, env.lightsOn);
   audio.setRain(env.rainLevel);
