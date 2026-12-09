@@ -325,7 +325,9 @@ export function createSkatepark(parkHalf = 80) {
     }
   }
 
+  let arena = null; // a themed arena takes over the obstacles and their physics when set
   function getGroundHeight(x, z) {
+    if (arena) return arena.height(x, z);
     let h = 0;
     // perimeter quarter-pipes: parabolic rise from QP_NEAR out to QP_FAR on each side
     const ax = Math.abs(x);
@@ -362,6 +364,7 @@ export function createSkatepark(parkHalf = 80) {
   }
 
   function findNearbyRail(x, y, z) {
+    if (arena) return arena.rail(x, y, z);
     for (const r of rails) {
       if (r.ledge && !ledgesOn) continue;
       const vx = r.x2 - r.x1;
@@ -379,6 +382,7 @@ export function createSkatepark(parkHalf = 80) {
   }
 
   function resolveCollisions(x, y, z) {
+    if (arena) return arena.collide(x, y, z);
     const r = 0.65;
 
     const pushOutBox = (minX, maxX, minZ, maxZ, openSide) => {
@@ -428,9 +432,22 @@ export function createSkatepark(parkHalf = 80) {
     return { x, z };
   }
 
+  const stadiumParts = group.children.filter((c) => c !== floor);
+
   return {
     group,
     floorMaterial: floor.material,
+    /** Swap the stadium's own obstacles for a themed arena (or back, with null). */
+    setArena(next) {
+      arena = next;
+      for (const part of stadiumParts) part.visible = !next;
+      if (!next) {
+        for (const k of kickers) if (k.lane) k.mesh.visible = laneJumps;
+      }
+    },
+    occupied(x, z, rad = 0) {
+      return arena ? arena.occupied(x, z, rad) : getGroundHeight(x, z) > 0.05;
+    },
     /** The grind ledges step aside for circuits that run through their corners. */
     setLedges(on) {
       ledgesOn = on;

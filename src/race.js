@@ -57,28 +57,50 @@ function stadiumLayout() {
   return finish(raw);
 }
 
-/** Ice: one big constant-radius ring around the plaza. Built for drifting. */
-function iceLayout() {
-  const R = 58;
-  const n = Math.round(2 * Math.PI * R);
-  const raw = [];
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2;
-    raw.push({ x: Math.sin(a) * R, z: Math.cos(a) * R });
+/** Even ~1-unit spacing along any closed polyline. */
+function resample(dense) {
+  const lens = [0];
+  for (let i = 0; i < dense.length; i++) {
+    const b = dense[(i + 1) % dense.length];
+    lens.push(lens[i] + Math.hypot(b.x - dense[i].x, b.z - dense[i].z));
   }
-  return finish(raw);
+  const total = lens[dense.length];
+  const n = Math.round(total);
+  const out = [];
+  let j = 0;
+  for (let i = 0; i < n; i++) {
+    const d = (i / n) * total;
+    while (lens[j + 1] < d) j++;
+    const a = dense[j];
+    const b = dense[(j + 1) % dense.length];
+    const t = (d - lens[j]) / (lens[j + 1] - lens[j] || 1);
+    out.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t });
+  }
+  return out;
 }
 
-/** Desert: pinched at both sides so the line climbs over the two pyramids like dunes. */
+/** Ice: a figure-eight lying east-west, crossing itself in the middle of the arena. */
+function iceLayout() {
+  const dense = [];
+  const t0 = 0.3; // start on the straight run out of the crossing
+  for (let i = 0; i < 2400; i++) {
+    const t = t0 + (i / 2400) * Math.PI * 2;
+    dense.push({ x: 60 * Math.sin(t), z: 40 * Math.sin(2 * t) });
+  }
+  return finish(resample(dense));
+}
+
+/** Desert: a winding canyon run that starts on the west side heading north and snakes through the middle. */
 function desertLayout() {
-  const half = [
-    [0, 60], [34, 60], [56, 52], [61, 36], [49, 17], [40, 0], [49, -17], [61, -36], [56, -52], [34, -60],
-  ];
-  const ctrl = [...half, ...half.map(([x, z]) => [-x, -z])].map(([x, z]) => new THREE.Vector3(x, 0, z));
+  const ctrl = [
+    [-62, 45], [-62, -35], [-48, -60], [-22, -58], [-12, -34], [-16, -6], [2, 14], [26, 8], [30, -18],
+    [34, -46], [52, -62], [66, -44], [66, 20], [58, 52], [34, 64], [0, 60], [-34, 66], [-56, 60],
+  ].map(([x, z]) => new THREE.Vector3(x, 0, z));
   const curve = new THREE.CatmullRomCurve3(ctrl, true, 'centripetal');
-  const n = Math.round(curve.getLength());
-  const raw = curve.getSpacedPoints(n).slice(0, n).map((p) => ({ x: p.x, z: p.z }));
-  return finish(raw);
+  // begin a little way up the west straight rather than on a corner
+  const dense = curve.getSpacedPoints(2400).slice(0, 2400).map((p) => ({ x: p.x, z: p.z }));
+  const shift = 60;
+  return finish(resample([...dense.slice(shift), ...dense.slice(0, shift)]));
 }
 
 export const TRACKS = {
@@ -94,7 +116,7 @@ export const TRACKS = {
   ice: {
     id: 'ice',
     label: 'Ice Ring',
-    blurb: 'No grip. Turn early and let it slide.',
+    blurb: 'A figure-eight on bare ice. No grip: turn early and let it slide.',
     ...iceLayout(),
     lane: ['#6fb9e0', '#1f6fa8', '#ffffff'],
     npcPace: 0.86,
@@ -107,7 +129,7 @@ export const TRACKS = {
   desert: {
     id: 'desert',
     label: 'Desert Dunes',
-    blurb: 'Stay on the packed line. Loose sand drags.',
+    blurb: 'A winding canyon run. Stay on the packed line; loose sand drags.',
     ...desertLayout(),
     lane: ['#b9793f', '#7a3f1d', '#f3d9a4'],
     npcPace: 0.97,
@@ -251,7 +273,8 @@ function buildTrackVisuals(track, park, shared) {
     const hw = LANE_WIDTH / 2;
     const a = trackPoint(i * step, -hw, track);
     const b = trackPoint(i * step, hw, track);
-    pos.push(a.x, ground(a.x, a.z) + 0.04, a.z, b.x, ground(b.x, b.z) + 0.04, b.z);
+    const lift = 0.04 + 0.03 * (i / N); // later laps of the ribbon sit a hair higher where the line crosses itself
+    pos.push(a.x, ground(a.x, a.z) + lift, a.z, b.x, ground(b.x, b.z) + lift, b.z);
     uv.push(0, (i * step) / 10, 1, (i * step) / 10);
     if (i < N) {
       const k = i * 2;
@@ -342,7 +365,14 @@ function buildTrackVisuals(track, park, shared) {
     }
   }
   const rand = (i) => Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1;
-  const clear = (p) => ground(p.x, p.z) < 0.3 && Math.max(Math.abs(p.x), Math.abs(p.z)) < park.fullHalf - 3;
+  const clear = (p) => {
+    if (ground(p.x, p.z) > 0.3 || Math.max(Math.abs(p.x), Math.abs(p.z)) > park.fullHalf - 3) return false;
+    if (park.occupied(p.x, p.z, 1.5)) return false;
+    // keep off any other stretch of the line (the figure-eight crosses itself)
+    let near = 0;
+    for (const o of pts) if ((o.x - p.x) ** 2 + (o.z - p.z) ** 2 < 6.4 * 6.4) near++;
+    return near === 0;
+  };
 
   if (track.id === 'stadium') {
     const cones = new THREE.InstancedMesh(new THREE.ConeGeometry(0.38, 1.0, 10).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: 0xff6b1f, roughness: 0.6 }), inside.length);
@@ -418,7 +448,7 @@ function buildTrackVisuals(track, park, shared) {
 /**
  * Race mode: selectable circuits, start gantry, boost pads and three NPC racers.
  */
-export function createRace({ scene, park, createSkaterMesh, labelsLayer }) {
+export function createRace({ scene, park, createSkaterMesh, labelsLayer, arenas = {} }) {
   const root = new THREE.Group();
   scene.add(root);
   const shared = {
@@ -428,6 +458,7 @@ export function createRace({ scene, park, createSkaterMesh, labelsLayer }) {
   };
   const visuals = {};
   for (const id of Object.keys(TRACKS)) {
+    park.setArena(arenas[id] || null); // drape each lane over its own arena's ground
     visuals[id] = buildTrackVisuals(TRACKS[id], park, shared);
     root.add(visuals[id].group);
   }
@@ -436,8 +467,8 @@ export function createRace({ scene, park, createSkaterMesh, labelsLayer }) {
   function showTrack(id) {
     track = TRACKS[id] || TRACKS.stadium;
     for (const k of Object.keys(visuals)) visuals[k].group.visible = k === track.id;
-    park.setLaneJumps(track.id === 'stadium');
-    park.setLedges(track.id !== 'ice');
+    park.setArena(arenas[track.id] || null);
+    for (const k of Object.keys(arenas)) arenas[k].group.visible = k === track.id;
     return track;
   }
   showTrack('stadium');

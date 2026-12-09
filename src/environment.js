@@ -783,6 +783,10 @@ export function createEnvironment({ scene, renderer, hemi, dirLight, parkHalf = 
   return {
     update,
     setWeather,
+    /** Themed arenas bring their own trees and dressing; hide the plaza's palms, flags and lamps. */
+    setPlazaProps(on) {
+      props.group.visible = on;
+    },
     cycleWeather,
     skipTime,
     setTime,

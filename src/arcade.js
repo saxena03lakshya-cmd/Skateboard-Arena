@@ -32,7 +32,8 @@ function letterTexture(ch) {
  */
 export function createPickups(scene, park) {
   const ground = (x, z) => park.getGroundHeight(x, z);
-  const coinSpots = [];
+  const CAPACITY = 260;
+  let coinSpots = [];
   for (let i = 0; i < 14; i++) {
     const a = (i / 14) * Math.PI * 2;
     coinSpots.push([Math.cos(a) * 19, 1.0, Math.sin(a) * 19]);
@@ -71,13 +72,15 @@ export function createPickups(scene, park) {
   const coinGeo = new THREE.CylinderGeometry(0.46, 0.46, 0.1, 14);
   coinGeo.rotateX(Math.PI / 2);
   const coinMat = new THREE.MeshStandardMaterial({ color: 0xffc933, emissive: 0xf5a800, emissiveIntensity: 0.55, metalness: 0.6, roughness: 0.3 });
-  const coins = new THREE.InstancedMesh(coinGeo, coinMat, coinSpots.length);
+  const stadiumCoins = coinSpots;
+  const coins = new THREE.InstancedMesh(coinGeo, coinMat, CAPACITY);
+  coins.count = coinSpots.length;
   coins.frustumCulled = false;
   scene.add(coins);
-  const coinTimer = new Float32Array(coinSpots.length); // > 0 means collected, counting down to respawn
+  const coinTimer = new Float32Array(CAPACITY); // > 0 means collected, counting down to respawn
 
   // Candidate letter spots: [x, y, z]
-  const hard = [
+  let hard = [
     [0, 2.8, -28],
     [0, 2.8, 28],
     [-28, 2.8, 0],
@@ -122,6 +125,15 @@ export function createPickups(scene, park) {
       l.spot = pool[i];
       l.sprite.visible = true;
     });
+  }
+
+  const stadiumHard = hard;
+  /** Use another arena's coin and letter spots, or the stadium's own with no argument. */
+  function setLayout(layout) {
+    coinSpots = layout ? layout.coins.slice(0, CAPACITY) : stadiumCoins;
+    hard = layout ? layout.letters : stadiumHard;
+    coins.count = coinSpots.length;
+    reset();
   }
 
   function reset() {
@@ -174,7 +186,7 @@ export function createPickups(scene, park) {
   }
 
   reset();
-  return { reset, update, letters, word: WORD };
+  return { reset, update, setLayout, letters, word: WORD };
 }
 
 /** The AI skaters' scores for the current run, so the player has someone to overtake. */

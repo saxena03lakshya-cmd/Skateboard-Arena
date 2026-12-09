@@ -1772,3 +1772,16 @@ body,
   padding: 7px 10px;
   margin-bottom: 8px;
 }
+
+
+.build-tag {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9px;
+  color: rgba(255, 255, 255, 0.3);
+  text-align: right;
+  margin: -8px 0 6px;
+}
+
+#app.compact .build-tag {
+  margin: -4px 0 4px;
+}

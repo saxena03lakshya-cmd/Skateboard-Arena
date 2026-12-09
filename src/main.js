@@ -13,6 +13,7 @@ import { createSparks } from './fx.js';
 import { createPickups, createRivals } from './arcade.js';
 import { createRace, DIFFICULTY, TRACKS, trackPoint } from './race.js';
 import { createMultiplayer } from './multiplayer.js';
+import { createArena } from './arenas.js';
 
 const PARK_HALF = 80; // half-width of the skateable plaza
 const WORLD_SCALE = PARK_HALF / 58;
@@ -94,8 +95,26 @@ const progress = createProgression();
 const sparks = createSparks(scene);
 const pickups = createPickups(scene, park);
 const rivals = createRivals(ghosts.map((g) => g.name));
-const race = createRace({ scene, park, createSkaterMesh, labelsLayer: document.getElementById('labels-layer') });
-const game = { mode: 'tricks', difficulty: 'medium', track: 'stadium', laps: 3, padBoost: 0, lastRaceRows: '', offLane: false, themed: false };
+const game = { themedArena: false, shownTrack: 'stadium', mode: 'tricks', difficulty: 'medium', track: 'stadium', laps: 3, padBoost: 0, lastRaceRows: '', offLane: false, themed: false };
+// Ice and desert are their own arenas: different obstacles, centrepiece and surroundings
+const arenas = { ice: createArena('ice', PARK_HALF), desert: createArena('desert', PARK_HALF) };
+scene.add(arenas.ice.group, arenas.desert.group);
+const race = createRace({ scene, park, createSkaterMesh, labelsLayer: document.getElementById('labels-layer'), arenas });
+
+/** Switch the whole arena: obstacles, lane, pickups, and whether the stadium and globe are there. */
+function showTrack(id) {
+  const trk = race.showTrack(id);
+  const themed = trk.id !== 'stadium';
+  if (themed !== game.themedArena || trk.id !== game.shownTrack) {
+    game.themedArena = themed;
+    game.shownTrack = trk.id;
+    stadium.group.visible = !themed;
+    globe.group.visible = !themed;
+    env.setPlazaProps(!themed);
+    pickups.setLayout(themed ? arenas[trk.id].layout : null);
+  }
+  return trk;
+}
 
 // Sky, day/night cycle, weather and the world outside the park
 const env = createEnvironment({
@@ -352,7 +371,7 @@ function setMode(mode) {
   modeIntroEl.textContent = mode === 'race' ? `${raceIntro} ${trk.label}: ${trk.blurb}` : trickIntro + trickNote;
   document.getElementById('track-row').classList.remove('hidden');
   document.querySelectorAll('#track-row .track-btn').forEach((b) => b.classList.toggle('active', b.dataset.track === game.track));
-  race.showTrack(game.track);
+  showTrack(game.track);
   document.querySelectorAll('.mode-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
   document.getElementById('diff-row').classList.toggle('hidden', mode !== 'race');
   document.getElementById('btn-drop-in').textContent =
@@ -421,6 +440,22 @@ try {
   setHudHidden(localStorage.getItem('pixelplaza.hudHidden') === '1');
 } catch {
   setHudHidden(false);
+}
+
+// Show which build this is, and reload once if the server has a newer one than the copy the
+// browser kept (phones hold on to old versions of the page).
+document.getElementById('build-tag').textContent = `build ${__BUILD__}`;
+if (import.meta.env.PROD) {
+  fetch(`${ASSETS}version.json?${Date.now()}`, { cache: 'no-store' })
+    .then((r) => r.json())
+    .then((v) => {
+      if (!v.build || v.build === __BUILD__) return;
+      const u = new URL(location.href);
+      if (u.searchParams.get('v') === v.build) return; // already tried once; don't loop
+      u.searchParams.set('v', v.build);
+      location.replace(u);
+    })
+    .catch(() => {});
 }
 
 function flashCount(text) {
@@ -513,7 +548,7 @@ function startRace(opts = {}) {
   appEl.classList.remove('on-fire');
   appEl.classList.add('racing');
   resetSkater();
-  race.showTrack(game.track);
+  showTrack(game.track);
   applyTrackWorld();
   const pose = race.begin(game.difficulty, opts.laps || game.laps, opts);
   state.x = pose.x;
@@ -595,7 +630,7 @@ function startRun() {
   audio.unlock();
   race.stop();
   // trick runs use the chosen track's surface and weather too
-  race.showTrack(game.track);
+  showTrack(game.track);
   restoreWorld();
   applyTrackWorld();
   game.offLane = false;
@@ -1232,7 +1267,7 @@ function animate(now) {
 
   // Keep outside central globe pedestal
   const distCenter = Math.hypot(state.x, state.z);
-  if (distCenter < globe.collisionRadius) {
+  if (!game.themedArena && distCenter < globe.collisionRadius) {
     const nx = state.x / (distCenter || 1);
     const nz = state.z / (distCenter || 1);
     state.x = nx * globe.collisionRadius;
@@ -1346,8 +1381,8 @@ function animate(now) {
   // Update AI ghost skaters & their floating tags
   for (const g of ghosts) {
     // the cruising skaters step aside while a race is on
-    g.mesh.root.visible = !race.active;
-    if (race.active) {
+    g.mesh.root.visible = !race.active && !game.themedArena;
+    if (race.active || game.themedArena) {
       g.tag.style.display = 'none';
       continue;
     }
