@@ -67,15 +67,15 @@ export function createProgression() {
       return { name, price: priceOf(name) };
     },
     /** Pays out a race finish and remembers the best time per difficulty. */
-    finishRace(difficulty, coins, time) {
+    finishRace(difficulty, coins, time, key = difficulty) {
       save.raceBest = save.raceBest || {};
-      const prev = save.raceBest[difficulty];
+      const prev = save.raceBest[key];
       const newBest = time != null && (prev == null || time < prev);
-      if (newBest) save.raceBest[difficulty] = time;
+      if (newBest) save.raceBest[key] = time;
       save.coins += coins;
       save.races = (save.races || 0) + 1;
       persist();
-      return { newBest, best: save.raceBest[difficulty] ?? null };
+      return { newBest, best: save.raceBest[key] ?? null };
     },
     /** Scores a finished run and pays out coins. */
     finishRun(score, bestCombo, extraCoins = 0) {

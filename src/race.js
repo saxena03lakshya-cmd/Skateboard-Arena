@@ -1,28 +1,48 @@
 import * as THREE from 'three';
 import { view } from './viewport.js';
 
-/* ---------- Circuit: a rounded square lapping the outer band of the park ---------- */
-
-const HALF = 58;
-const RADIUS = 20;
 export const LANE_WIDTH = 10;
 
-function buildTrack() {
-  const pts = [];
+/* ---------- Circuits ---------- */
+
+function finish(raw) {
+  // resample to ~1 unit spacing with tangents, and mark the tight bits as corners
+  let length = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const b = raw[(i + 1) % raw.length];
+    length += Math.hypot(b.x - raw[i].x, b.z - raw[i].z);
+  }
+  const n = raw.length;
+  const pts = raw.map((p, i) => {
+    const a = raw[(i - 1 + n) % n];
+    const b = raw[(i + 1) % n];
+    const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    return { x: p.x, z: p.z, tx: (b.x - a.x) / len, tz: (b.z - a.z) / len, corner: false };
+  });
+  for (let i = 0; i < n; i++) {
+    const a = pts[(i - 4 + n) % n];
+    const b = pts[(i + 4) % n];
+    pts[i].corner = a.tx * b.tx + a.tz * b.tz < 0.94;
+  }
+  return { pts, length, step: length / n };
+}
+
+/** Stadium: a rounded square lapping the outer band of the plaza. */
+function stadiumLayout() {
+  const HALF = 58;
+  const RADIUS = 20;
+  const raw = [];
   const inner = HALF - RADIUS;
   const line = (x1, z1, x2, z2) => {
     const len = Math.hypot(x2 - x1, z2 - z1);
     const n = Math.round(len);
-    for (let i = 0; i < n; i++) {
-      const t = i / n;
-      pts.push({ x: x1 + (x2 - x1) * t, z: z1 + (z2 - z1) * t, tx: (x2 - x1) / len, tz: (z2 - z1) / len, corner: false });
-    }
+    for (let i = 0; i < n; i++) raw.push({ x: x1 + ((x2 - x1) * i) / n, z: z1 + ((z2 - z1) * i) / n });
   };
   const arc = (cx, cz, a0) => {
     const n = Math.round((Math.PI / 2) * RADIUS);
     for (let i = 0; i < n; i++) {
       const a = a0 - (i / n) * (Math.PI / 2);
-      pts.push({ x: cx + Math.cos(a) * RADIUS, z: cz + Math.sin(a) * RADIUS, tx: Math.sin(a), tz: -Math.cos(a), corner: true });
+      raw.push({ x: cx + Math.cos(a) * RADIUS, z: cz + Math.sin(a) * RADIUS });
     }
   };
   line(0, HALF, inner, HALF);
@@ -34,28 +54,83 @@ function buildTrack() {
   line(-HALF, -inner, -HALF, inner);
   arc(-inner, inner, Math.PI);
   line(-inner, HALF, 0, HALF);
-  let length = 0;
-  for (let i = 0; i < pts.length; i++) {
-    const b = pts[(i + 1) % pts.length];
-    length += Math.hypot(b.x - pts[i].x, b.z - pts[i].z);
-  }
-  return { pts, length, step: length / pts.length };
+  return finish(raw);
 }
 
-export const TRACK = buildTrack();
+/** Ice: one big constant-radius ring around the plaza. Built for drifting. */
+function iceLayout() {
+  const R = 58;
+  const n = Math.round(2 * Math.PI * R);
+  const raw = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    raw.push({ x: Math.sin(a) * R, z: Math.cos(a) * R });
+  }
+  return finish(raw);
+}
 
-/** Point on the racing line at distance s (wraps), shifted sideways by `lat` (positive = outside). */
-export function trackPoint(s, lat = 0) {
-  const n = TRACK.pts.length;
-  const f = (((s / TRACK.step) % n) + n) % n;
+/** Desert: pinched at both sides so the line climbs over the two pyramids like dunes. */
+function desertLayout() {
+  const half = [
+    [0, 60], [34, 60], [56, 52], [61, 36], [49, 17], [40, 0], [49, -17], [61, -36], [56, -52], [34, -60],
+  ];
+  const ctrl = [...half, ...half.map(([x, z]) => [-x, -z])].map(([x, z]) => new THREE.Vector3(x, 0, z));
+  const curve = new THREE.CatmullRomCurve3(ctrl, true, 'centripetal');
+  const n = Math.round(curve.getLength());
+  const raw = curve.getSpacedPoints(n).slice(0, n).map((p) => ({ x: p.x, z: p.z }));
+  return finish(raw);
+}
+
+export const TRACKS = {
+  stadium: {
+    id: 'stadium',
+    label: 'Stadium',
+    blurb: 'Grippy concrete, two lane jumps.',
+    ...stadiumLayout(),
+    lane: ['#28324d', '#e04f3e', '#f4efe2'],
+    npcPace: 1,
+    weather: null,
+  },
+  ice: {
+    id: 'ice',
+    label: 'Ice Ring',
+    blurb: 'No grip. Turn early and let it slide.',
+    ...iceLayout(),
+    lane: ['#6fb9e0', '#1f6fa8', '#ffffff'],
+    npcPace: 0.86,
+    weather: { name: 'Snow', time: 0.4 },
+    surface: { color: 0xd6eefc, opacity: 0.62, roughness: 0.08, metalness: 0.35 },
+    grip: 1.5, // how fast your direction of travel catches up with where the board points
+    accel: 0.6,
+    coast: 0.72,
+  },
+  desert: {
+    id: 'desert',
+    label: 'Desert Dunes',
+    blurb: 'Stay on the packed line. Loose sand drags.',
+    ...desertLayout(),
+    lane: ['#b9793f', '#7a3f1d', '#f3d9a4'],
+    npcPace: 0.97,
+    weather: { name: 'Clear', time: 0.52 },
+    surface: { color: 0xe2bf7e, opacity: 0.8, roughness: 0.95, metalness: 0 },
+    offLaneDrag: 0.55,
+  },
+};
+
+/** The stadium circuit, kept as a named export for the coin trail. */
+export const TRACK = TRACKS.stadium;
+
+/** Point on a racing line at distance s (wraps), shifted sideways by `lat` (positive = outside). */
+export function trackPoint(s, lat = 0, track = TRACK) {
+  const n = track.pts.length;
+  const f = (((s / track.step) % n) + n) % n;
   const i = Math.floor(f);
-  const a = TRACK.pts[i];
-  const b = TRACK.pts[(i + 1) % n];
+  const a = track.pts[i];
+  const b = track.pts[(i + 1) % n];
   const t = f - i;
   const tx = a.tx + (b.tx - a.tx) * t;
   const tz = a.tz + (b.tz - a.tz) * t;
-  // outward normal for this clockwise-from-above loop
-  return { x: a.x + (b.x - a.x) * t + tz * lat * -1, z: a.z + (b.z - a.z) * t + tx * lat, tx, tz, corner: a.corner };
+  return { x: a.x + (b.x - a.x) * t - tz * lat, z: a.z + (b.z - a.z) * t + tx * lat, tx, tz, corner: a.corner };
 }
 
 export const DIFFICULTY = {
@@ -64,21 +139,19 @@ export const DIFFICULTY = {
   hard: { label: 'Hard', speed: [32, 34.6], prize: [150, 75, 35, 12] },
 };
 
-function laneTexture() {
+function laneTexture([base, stripeA, stripeB]) {
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = 256;
   const g = c.getContext('2d');
-  g.fillStyle = '#28324d';
+  g.fillStyle = base;
   g.fillRect(0, 0, 256, 256);
-  // edge stripes
   for (let y = 0; y < 256; y += 32) {
-    g.fillStyle = (y / 32) % 2 ? '#f4efe2' : '#e04f3e';
+    g.fillStyle = (y / 32) % 2 ? stripeB : stripeA;
     g.fillRect(0, y, 14, 32);
     g.fillRect(242, y, 14, 32);
   }
-  // direction chevron
-  g.strokeStyle = 'rgba(244,239,226,0.5)';
+  g.strokeStyle = 'rgba(255,255,255,0.45)';
   g.lineWidth = 12;
   g.beginPath();
   g.moveTo(88, 170);
@@ -116,29 +189,73 @@ function textTexture(text, bg, fg, w = 1024, h = 128) {
   return t;
 }
 
-/**
- * Race mode: painted circuit, start gantry, boost pads and three NPC racers.
- */
-export function createRace({ scene, park, createSkaterMesh, labelsLayer }) {
-  const group = new THREE.Group();
-  scene.add(group);
-  const { pts, length: L, step } = TRACK;
-  const N = pts.length;
+function padTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#0b2f3a';
+  g.fillRect(0, 0, 128, 128);
+  g.strokeStyle = '#5ff4ff';
+  g.lineWidth = 12;
+  for (const y of [100, 64, 28]) {
+    g.beginPath();
+    g.moveTo(24, y + 14);
+    g.lineTo(64, y - 18);
+    g.lineTo(104, y + 14);
+    g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
 
-  // --- painted lane ---
+/** Everything you can see for one circuit: surface, lane, gantry, pads and trackside dressing. */
+function buildTrackVisuals(track, park, shared) {
+  const group = new THREE.Group();
+  const { pts, length: L, step } = track;
+  const N = pts.length;
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const v = new THREE.Vector3();
+  const sc = new THREE.Vector3();
+  const yAxis = new THREE.Vector3(0, 1, 0);
+  const ground = (x, z) => park.getGroundHeight(x, z);
+
+  // themed surface laid over the plaza floor
+  if (track.surface) {
+    const size = park.fullHalf * 2;
+    const sheet = new THREE.Mesh(
+      new THREE.PlaneGeometry(size, size),
+      new THREE.MeshStandardMaterial({
+        color: track.surface.color,
+        transparent: true,
+        opacity: track.surface.opacity,
+        roughness: track.surface.roughness,
+        metalness: track.surface.metalness,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      })
+    );
+    sheet.rotation.x = -Math.PI / 2;
+    sheet.position.y = 0.012;
+    sheet.receiveShadow = true;
+    group.add(sheet);
+  }
+
+  // lane ribbon, draped over whatever it crosses
   const pos = [];
   const uv = [];
   const idx = [];
   for (let i = 0; i <= N; i++) {
-    const p = trackPoint(i * step);
-    const nx = -p.tz;
-    const nz = p.tx;
     const hw = LANE_WIDTH / 2;
-    pos.push(p.x - nx * hw, 0.035, p.z - nz * hw, p.x + nx * hw, 0.035, p.z + nz * hw);
+    const a = trackPoint(i * step, -hw, track);
+    const b = trackPoint(i * step, hw, track);
+    pos.push(a.x, ground(a.x, a.z) + 0.04, a.z, b.x, ground(b.x, b.z) + 0.04, b.z);
     uv.push(0, (i * step) / 10, 1, (i * step) / 10);
     if (i < N) {
-      const a = i * 2;
-      idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+      const k = i * 2;
+      idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
     }
   }
   const laneGeo = new THREE.BufferGeometry();
@@ -148,46 +265,50 @@ export function createRace({ scene, park, createSkaterMesh, labelsLayer }) {
   laneGeo.computeVertexNormals();
   const lane = new THREE.Mesh(
     laneGeo,
-    new THREE.MeshStandardMaterial({ map: laneTexture(), roughness: 0.75, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 })
+    new THREE.MeshStandardMaterial({
+      map: laneTexture(track.lane),
+      roughness: track.id === 'ice' ? 0.12 : 0.78,
+      metalness: track.id === 'ice' ? 0.3 : 0,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    })
   );
   lane.receiveShadow = true;
   group.add(lane);
 
-  // --- start / finish line and gantry ---
-  const start = trackPoint(0);
+  // start / finish
+  const start = trackPoint(0, 0, track);
   const startYaw = Math.atan2(start.tx, start.tz);
-  const lineMesh = new THREE.Mesh(
+  const line = new THREE.Mesh(
     new THREE.PlaneGeometry(LANE_WIDTH, 2.2),
-    new THREE.MeshBasicMaterial({ map: textTexture('', '#fff', '#fff', 512, 128), polygonOffset: true, polygonOffsetFactor: -4 })
+    new THREE.MeshBasicMaterial({ map: shared.checker, polygonOffset: true, polygonOffsetFactor: -4 })
   );
-  lineMesh.rotation.x = -Math.PI / 2;
-  lineMesh.rotation.z = startYaw;
-  lineMesh.position.set(start.x, 0.045, start.z);
-  group.add(lineMesh);
+  line.rotation.x = -Math.PI / 2;
+  line.rotation.z = startYaw;
+  line.position.set(start.x, 0.05, start.z);
+  group.add(line);
 
   const gantry = new THREE.Group();
   gantry.position.set(start.x, 0, start.z);
   gantry.rotation.y = startYaw;
-  const steel = new THREE.MeshStandardMaterial({ color: 0x2b3442, roughness: 0.45, metalness: 0.7 });
   for (const side of [-1, 1]) {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.6, 8, 0.6), steel);
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.6, 8, 0.6), shared.steel);
     post.position.set(side * (LANE_WIDTH / 2 + 0.8), 4, 0);
     post.castShadow = true;
     gantry.add(post);
   }
-  const beam = new THREE.Mesh(new THREE.BoxGeometry(LANE_WIDTH + 2.8, 1.9, 0.5), steel);
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(LANE_WIDTH + 2.8, 1.9, 0.5), shared.steel);
   beam.position.y = 7.4;
   beam.castShadow = true;
   gantry.add(beam);
-  const bannerMat = new THREE.MeshBasicMaterial({ map: textTexture('START  ·  FINISH', '#141a24', '#ffd166') });
+  const bannerMat = new THREE.MeshBasicMaterial({ map: textTexture(`${track.label.toUpperCase()}  ·  START`, '#141a24', '#ffd166') });
   for (const zz of [0.27, -0.27]) {
     const banner = new THREE.Mesh(new THREE.PlaneGeometry(LANE_WIDTH + 2.4, 1.6), bannerMat);
     banner.position.set(0, 7.4, zz);
     if (zz < 0) banner.rotation.y = Math.PI;
     gantry.add(banner);
   }
-  // start lights
-  const lightMat = new THREE.MeshBasicMaterial({ color: 0x33161a });
   const lights = [];
   for (let i = 0; i < 3; i++) {
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 10), new THREE.MeshBasicMaterial({ color: 0x33161a }));
@@ -195,66 +316,132 @@ export function createRace({ scene, park, createSkaterMesh, labelsLayer }) {
     gantry.add(bulb);
     lights.push(bulb);
   }
-  lightMat.dispose();
   group.add(gantry);
 
-  // --- cones marking the inside of each corner ---
-  const coneGeo = new THREE.ConeGeometry(0.38, 1.0, 10).translate(0, 0.5, 0);
-  const coneSpots = [];
-  for (let i = 0; i < N; i += 3) if (pts[i].corner) coneSpots.push(trackPoint(i * step, -(LANE_WIDTH / 2 + 0.9)));
-  const cones = new THREE.InstancedMesh(coneGeo, new THREE.MeshStandardMaterial({ color: 0xff6b1f, roughness: 0.6 }), coneSpots.length);
-  const m = new THREE.Matrix4();
-  coneSpots.forEach((p, i) => {
-    m.makeTranslation(p.x, 0, p.z);
-    cones.setMatrixAt(i, m);
-  });
-  cones.castShadow = true;
-  group.add(cones);
-
-  // --- tyre stacks on the outside of the corners ---
-  const tyreGeo = new THREE.TorusGeometry(0.62, 0.26, 8, 14).rotateX(Math.PI / 2);
-  const tyreSpots = [];
-  for (let i = 0; i < N; i += 5) if (pts[i].corner) tyreSpots.push(trackPoint(i * step, LANE_WIDTH / 2 + 1.4));
-  const tyres = new THREE.InstancedMesh(tyreGeo, new THREE.MeshStandardMaterial({ color: 0x1b1d21, roughness: 0.9 }), tyreSpots.length * 3);
-  let ti = 0;
-  for (const p of tyreSpots) {
-    for (let k = 0; k < 3; k++) {
-      m.makeTranslation(p.x, 0.26 + k * 0.5, p.z);
-      tyres.setMatrixAt(ti++, m);
-    }
-  }
-  tyres.castShadow = true;
-  group.add(tyres);
-
-  // --- boost pads ---
+  // boost pads
   const padS = [0.12, 0.37, 0.62, 0.87].map((f) => f * L);
-  const padCanvas = document.createElement('canvas');
-  padCanvas.width = padCanvas.height = 128;
-  const pg = padCanvas.getContext('2d');
-  pg.fillStyle = '#0b2f3a';
-  pg.fillRect(0, 0, 128, 128);
-  pg.strokeStyle = '#5ff4ff';
-  pg.lineWidth = 12;
-  for (const y of [100, 64, 28]) {
-    pg.beginPath();
-    pg.moveTo(24, y + 14);
-    pg.lineTo(64, y - 18);
-    pg.lineTo(104, y + 14);
-    pg.stroke();
-  }
-  const padTex = new THREE.CanvasTexture(padCanvas);
-  padTex.colorSpace = THREE.SRGBColorSpace;
-  const padMat = new THREE.MeshBasicMaterial({ map: padTex, polygonOffset: true, polygonOffsetFactor: -6 });
   for (const s of padS) {
-    const p = trackPoint(s);
-    const pad = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 4.2), padMat);
+    const p = trackPoint(s, 0, track);
+    const pad = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 4.2), shared.padMat);
     pad.rotation.x = -Math.PI / 2;
     pad.rotation.z = Math.atan2(p.tx, p.tz) + Math.PI;
-    pad.position.set(p.x, 0.055, p.z);
+    pad.position.set(p.x, ground(p.x, p.z) + 0.07, p.z);
     group.add(pad);
   }
 
-  // --- NPC racers ---
+  // trackside dressing
+  const inside = [];
+  const outside = [];
+  for (let i = 0; i < N; i++) {
+    if (track.id === 'stadium') {
+      if (pts[i].corner && i % 3 === 0) inside.push(trackPoint(i * step, -(LANE_WIDTH / 2 + 0.9), track));
+      if (pts[i].corner && i % 5 === 0) outside.push(trackPoint(i * step, LANE_WIDTH / 2 + 1.4, track));
+    } else {
+      if (i % 9 === 0) inside.push(trackPoint(i * step, -(LANE_WIDTH / 2 + 1.6), track));
+      if (i % 7 === 3) outside.push(trackPoint(i * step, LANE_WIDTH / 2 + 1.8, track));
+    }
+  }
+  const rand = (i) => Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1;
+  const clear = (p) => ground(p.x, p.z) < 0.3 && Math.max(Math.abs(p.x), Math.abs(p.z)) < park.fullHalf - 3;
+
+  if (track.id === 'stadium') {
+    const cones = new THREE.InstancedMesh(new THREE.ConeGeometry(0.38, 1.0, 10).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: 0xff6b1f, roughness: 0.6 }), inside.length);
+    inside.forEach((p, i) => cones.setMatrixAt(i, m.makeTranslation(p.x, 0, p.z)));
+    cones.castShadow = true;
+    const tyres = new THREE.InstancedMesh(new THREE.TorusGeometry(0.62, 0.26, 8, 14).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x1b1d21, roughness: 0.9 }), outside.length * 3);
+    let ti = 0;
+    for (const p of outside) for (let k = 0; k < 3; k++) tyres.setMatrixAt(ti++, m.makeTranslation(p.x, 0.26 + k * 0.5, p.z));
+    tyres.castShadow = true;
+    group.add(cones, tyres);
+  } else if (track.id === 'ice') {
+    // snow banks inside the ring, ice shards outside
+    const banks = inside.filter(clear);
+    const bankMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({ color: 0xf4faff, roughness: 0.95, flatShading: true }), banks.length);
+    banks.forEach((p, i) => {
+      const s = 1.1 + rand(i) * 1.1;
+      m.compose(v.set(p.x, 0.1, p.z), q.setFromAxisAngle(yAxis, rand(i + 7) * 6), sc.set(s * 1.5, s * 0.6, s));
+      bankMesh.setMatrixAt(i, m);
+    });
+    bankMesh.castShadow = true;
+    const shards = outside.filter(clear);
+    const shardMesh = new THREE.InstancedMesh(
+      new THREE.ConeGeometry(0.7, 3.2, 5).translate(0, 1.6, 0),
+      new THREE.MeshStandardMaterial({ color: 0x9fdcff, roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.82, emissive: 0x2b6f9c, emissiveIntensity: 0.35, flatShading: true }),
+      shards.length * 2
+    );
+    shards.forEach((p, i) => {
+      const s = 0.7 + rand(i + 3) * 1.0;
+      m.compose(v.set(p.x, 0, p.z), q.setFromAxisAngle(yAxis, rand(i) * 6), sc.set(s, s, s));
+      shardMesh.setMatrixAt(i * 2, m);
+      m.compose(v.set(p.x + 0.9, 0, p.z + 0.5), q.setFromAxisAngle(new THREE.Vector3(0.3, 0, 0.2).normalize(), 0.35), sc.set(s * 0.6, s * 0.65, s * 0.6));
+      shardMesh.setMatrixAt(i * 2 + 1, m);
+    });
+    shardMesh.castShadow = true;
+    group.add(bankMesh, shardMesh);
+  } else {
+    // cacti outside the line, sandstone rocks inside
+    const spots = outside.filter(clear);
+    const cactusGeo = new THREE.CylinderGeometry(0.42, 0.5, 3.6, 8).translate(0, 1.8, 0);
+    const armGeo = new THREE.CylinderGeometry(0.24, 0.26, 1.5, 6).translate(0, 0.75, 0);
+    const cactusMat = new THREE.MeshStandardMaterial({ color: 0x3f8f4f, roughness: 0.85, flatShading: true });
+    const trunks = new THREE.InstancedMesh(cactusGeo, cactusMat, spots.length);
+    const arms = new THREE.InstancedMesh(armGeo, cactusMat, spots.length * 2);
+    spots.forEach((p, i) => {
+      const s = 0.75 + rand(i) * 0.7;
+      const yaw = rand(i + 5) * 6;
+      m.compose(v.set(p.x, 0, p.z), q.setFromAxisAngle(yAxis, yaw), sc.set(s, s, s));
+      trunks.setMatrixAt(i, m);
+      for (const side of [-1, 1]) {
+        const ax = p.x + Math.cos(yaw) * 0.75 * s * side;
+        const az = p.z - Math.sin(yaw) * 0.75 * s * side;
+        m.compose(v.set(ax, (1.2 + rand(i + side) * 0.7) * s, az), q.identity(), sc.set(s, s, s));
+        arms.setMatrixAt(i * 2 + (side > 0 ? 1 : 0), m);
+      }
+    });
+    trunks.castShadow = true;
+    arms.castShadow = true;
+    const rocks = inside.filter(clear);
+    const rockMesh = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ color: 0xb5713f, roughness: 0.95, flatShading: true }), rocks.length);
+    rocks.forEach((p, i) => {
+      const s = 0.6 + rand(i + 11) * 1.1;
+      m.compose(v.set(p.x, s * 0.3, p.z), q.setFromAxisAngle(yAxis, rand(i) * 6), sc.set(s * 1.3, s * 0.75, s));
+      rockMesh.setMatrixAt(i, m);
+    });
+    rockMesh.castShadow = true;
+    group.add(trunks, arms, rockMesh);
+  }
+
+  group.visible = false;
+  return { group, lights, padS };
+}
+
+/**
+ * Race mode: selectable circuits, start gantry, boost pads and three NPC racers.
+ */
+export function createRace({ scene, park, createSkaterMesh, labelsLayer }) {
+  const root = new THREE.Group();
+  scene.add(root);
+  const shared = {
+    steel: new THREE.MeshStandardMaterial({ color: 0x2b3442, roughness: 0.45, metalness: 0.7 }),
+    checker: textTexture('', '#fff', '#fff', 512, 128),
+    padMat: new THREE.MeshBasicMaterial({ map: padTexture(), polygonOffset: true, polygonOffsetFactor: -6 }),
+  };
+  const visuals = {};
+  for (const id of Object.keys(TRACKS)) {
+    visuals[id] = buildTrackVisuals(TRACKS[id], park, shared);
+    root.add(visuals[id].group);
+  }
+  let track = TRACKS.stadium;
+
+  function showTrack(id) {
+    track = TRACKS[id] || TRACKS.stadium;
+    for (const k of Object.keys(visuals)) visuals[k].group.visible = k === track.id;
+    park.setLaneJumps(track.id === 'stadium');
+    park.setLedges(track.id !== 'ice');
+    return track;
+  }
+  showTrack('stadium');
+
   const npcDefs = [
     { name: '@forge', character: 'Forgebot', accent: 0xff7a1f, lat: -3 },
     { name: '@eclipso', character: 'Eclipso', accent: 0xa855f7, lat: 0 },
@@ -289,11 +476,16 @@ export function createRace({ scene, park, createSkaterMesh, labelsLayer }) {
     finishTime: null,
     place: 4,
     lastCount: 4,
+    multi: false,
+    remoteRows: [],
   };
   const projVec = new THREE.Vector3();
 
-  function begin(difficulty, laps = 3) {
+  function begin(difficulty, laps = 3, opts = {}) {
     const cfg = DIFFICULTY[difficulty] || DIFFICULTY.medium;
+    st.multi = !!opts.multi;
+    st.remoteRows = [];
+    const N = track.pts.length;
     Object.assign(st, {
       active: true,
       phase: 'countdown',
@@ -302,7 +494,7 @@ export function createRace({ scene, park, createSkaterMesh, labelsLayer }) {
       countdown: 3.2,
       time: 0,
       total: -7,
-      idx: Math.round((L - 7) / step) % N,
+      idx: Math.round((track.length - 7) / track.step) % N,
       lap: 1,
       lapStart: 0,
       bestLap: null,
@@ -314,22 +506,28 @@ export function createRace({ scene, park, createSkaterMesh, labelsLayer }) {
     });
     npcs.forEach((n, i) => {
       n.total = -3 - (i % 2) * 4;
-      n.base = cfg.speed[0] + ((cfg.speed[1] - cfg.speed[0]) * (i + Math.random() * 0.6)) / (npcs.length - 0.4);
+      n.base = (cfg.speed[0] + ((cfg.speed[1] - cfg.speed[0]) * (i + Math.random() * 0.6)) / (npcs.length - 0.4)) * track.npcPace;
       n.speed = 0;
       n.y = 0;
       n.vy = 0;
       n.finishTime = null;
-      n.mesh.root.visible = true;
+      n.mesh.root.visible = !st.multi;
     });
-    for (const b of lights) b.material.color.set(0x33161a);
-    const p = trackPoint(-7, 4.2 - LANE_WIDTH / 2 + 0.8);
-    const grid = trackPoint(-7, -3.6);
-    return { x: grid.x, z: grid.z, heading: Math.atan2(p.tx, p.tz) };
+    for (const b of visuals[track.id].lights) b.material.color.set(0x33161a);
+    // multiplayer grid: four across, rows of four, by join order
+    const slot = opts.slot || 0;
+    const back = st.multi ? -5 - Math.floor(slot / 4) * 4 : -7;
+    const lat = st.multi ? [-3.6, -1.2, 1.2, 3.6][slot % 4] : -3.6;
+    st.total = back;
+    st.idx = (((Math.round(back / track.step) % N) + N) % N);
+    const grid = trackPoint(back, lat, track);
+    return { x: grid.x, z: grid.z, heading: Math.atan2(grid.tx, grid.tz) };
   }
 
   function stop() {
     st.active = false;
     st.phase = 'idle';
+    st.multi = false;
     for (const n of npcs) {
       n.mesh.root.visible = false;
       n.tag.style.display = 'none';
@@ -337,7 +535,8 @@ export function createRace({ scene, park, createSkaterMesh, labelsLayer }) {
   }
 
   function standings() {
-    const rows = npcs.map((n) => ({ name: n.name, total: n.total, done: n.finishTime, me: false }));
+    const L = track.length;
+    const rows = st.multi ? st.remoteRows.map((r) => ({ ...r })) : npcs.map((n) => ({ name: n.name, total: n.total, done: n.finishTime, me: false }));
     rows.push({ name: 'YOU', total: st.total, done: st.finishTime, me: true });
     rows.sort((a, b) => {
       if (a.done != null || b.done != null) return (a.done ?? 1e9) - (b.done ?? 1e9);
@@ -346,13 +545,15 @@ export function createRace({ scene, park, createSkaterMesh, labelsLayer }) {
     return rows.map((r) => ({ ...r, lap: Math.min(st.laps, Math.max(1, Math.floor(Math.max(0, r.total) / L) + 1)) }));
   }
 
-  /**
-   * Advances the race. Returns what happened this frame so the caller can drive HUD, sound and physics.
-   */
+  /** Advances the race and reports what happened this frame. */
   function update(dt, elapsed, px, pz, camera, showTags) {
-    const out = { phase: st.phase, events: [] };
+    const out = { phase: st.phase, events: [], track };
     if (!st.active) return out;
+    const { pts, length: L, step } = track;
+    const N = pts.length;
     const goal = st.laps * L;
+    const lights = visuals[track.id].lights;
+    const padS = visuals[track.id].padS;
 
     if (st.phase === 'countdown') {
       st.countdown -= dt;
@@ -367,9 +568,9 @@ export function createRace({ scene, park, createSkaterMesh, labelsLayer }) {
       st.time += dt;
     }
 
-    // --- player progress along the racing line ---
+    out.onLane = true;
     if (st.phase === 'racing') {
-      let best = -1;
+      let best = 0;
       let bestD = 1e9;
       for (let o = -30; o <= 30; o++) {
         const i = (((st.idx + o) % N) + N) % N;
@@ -379,13 +580,11 @@ export function createRace({ scene, park, createSkaterMesh, labelsLayer }) {
           best = o;
         }
       }
+      out.onLane = bestD < (LANE_WIDTH / 2 + 0.8) ** 2;
       if (bestD < 20 * 20) {
         st.idx = (((st.idx + best) % N) + N) % N;
         st.total += best * step;
         st.wrongWay = best < 0 ? st.wrongWay + dt : Math.max(0, st.wrongWay - dt * 2);
-        out.offTrack = false;
-      } else {
-        out.offTrack = true;
       }
       if (st.wrongWay > 1.2) out.wrongWay = true;
 
@@ -398,12 +597,11 @@ export function createRace({ scene, park, createSkaterMesh, labelsLayer }) {
         out.events.push({ type: 'lap', lap: lapNow, lapTime, final: lapNow === st.laps });
       }
 
-      // boost pads
       st.padCooldown -= dt;
       if (st.padCooldown <= 0) {
         const s = ((st.total % L) + L) % L;
         for (const ps of padS) {
-          const p = trackPoint(ps);
+          const p = trackPoint(ps, 0, track);
           if (Math.abs(s - ps) < 3 && Math.hypot(p.x - px, p.z - pz) < 3.2) {
             st.padCooldown = 1.5;
             out.events.push({ type: 'pad' });
@@ -417,23 +615,21 @@ export function createRace({ scene, park, createSkaterMesh, labelsLayer }) {
         st.finishTime = st.time;
         st.phase = 'done';
       }
-      // if every NPC is home and the player is still out there, call it after 25 seconds
       const lastHome = Math.max(...npcs.map((n) => n.finishTime ?? Infinity));
-      if (st.phase === 'racing' && lastHome !== Infinity && st.time > lastHome + 25) {
+      if (!st.multi && st.phase === 'racing' && lastHome !== Infinity && st.time > lastHome + 25) {
         st.finishTime = null;
         st.phase = 'done';
         out.dnf = true;
       }
     }
 
-    // --- NPCs ---
-    for (const n of npcs) {
+    for (const n of st.multi ? [] : npcs) {
       if (st.phase !== 'countdown' && n.finishTime == null) {
-        const p0 = trackPoint(n.total, n.lat);
+        const p0 = trackPoint(n.total, n.lat, track);
         let target = n.base * (p0.corner ? 0.93 : 1) * (1 + Math.sin(elapsed * 0.7 + n.phase) * 0.03);
         const gap = n.total - st.total;
-        if (st.difficulty !== 'hard' && gap > 60) target *= 0.93; // ease off when far ahead
-        if (st.difficulty === 'hard' && gap < -60) target *= 1.05; // press when far behind
+        if (st.difficulty !== 'hard' && gap > 60) target *= 0.93;
+        if (st.difficulty === 'hard' && gap < -60) target *= 1.05;
         n.speed += (target - n.speed) * Math.min(1, dt * 1.6);
         n.total += n.speed * dt;
         if (n.total >= goal) n.finishTime = st.time;
@@ -442,7 +638,7 @@ export function createRace({ scene, park, createSkaterMesh, labelsLayer }) {
         n.total += n.speed * dt;
       }
       const lat = n.lat + Math.sin(elapsed * 0.5 + n.phase) * 0.8;
-      const p = trackPoint(n.total, lat);
+      const p = trackPoint(n.total, lat, track);
       const groundY = park.getGroundHeight(p.x, p.z);
       if (n.y > groundY + 0.01) {
         n.vy -= 28 * dt;
@@ -479,5 +675,17 @@ export function createRace({ scene, park, createSkaterMesh, labelsLayer }) {
     return out;
   }
 
-  return { begin, stop, update, group, get active() { return st.active; }, get difficulty() { return st.difficulty; } };
+  return {
+    begin,
+    stop,
+    update,
+    showTrack,
+    group: root,
+    get active() { return st.active; },
+    get difficulty() { return st.difficulty; },
+    get track() { return track; },
+    get total() { return st.total; },
+    get multi() { return st.multi; },
+    setRemoteRows(rows) { st.remoteRows = rows; },
+  };
 }

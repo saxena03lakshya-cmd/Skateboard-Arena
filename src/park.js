@@ -175,8 +175,8 @@ export function createSkatepark(parkHalf = 80) {
     { x: 20, z: -18, w: 10, l: 7, h: 2.3, dir: 'x-' },
     { x: -20, z: 18, w: 10, l: 7, h: 2.3, dir: 'x+' },
     // Low jumps sitting on the race lane's two long straights
-    { x: 28, z: 58, w: 8, l: 5, h: 1.5, dir: 'x+' },
-    { x: -28, z: -58, w: 8, l: 5, h: 1.5, dir: 'x-' },
+    { x: 28, z: 58, w: 8, l: 5, h: 1.5, dir: 'x+', lane: true },
+    { x: -28, z: -58, w: 8, l: 5, h: 1.5, dir: 'x-', lane: true },
   ];
 
   // Grind ledges: solid blocks you can ollie onto, with a steel edge down the middle
@@ -201,8 +201,10 @@ export function createSkatepark(parkHalf = 80) {
   const blockMat = new THREE.MeshStandardMaterial({ map: blockTex.map, bumpMap: blockTex.bumpMap, bumpScale: 0.4, roughness: 0.7 });
   const padMat = new THREE.MeshStandardMaterial({ map: makeCheckerTexture('#f2b233', '#2b3d5b', 8), roughness: 0.62 });
   const pyramidMat = new THREE.MeshStandardMaterial({ map: makeStripeTexture('#2b3eff', '#dfd0b8'), roughness: 0.6, flatShading: true });
+  let ledgesOn = true;
   for (const b of [...ledges, ...pads]) {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h, b.l), ledges.includes(b) ? blockMat : padMat);
+    b.mesh = mesh;
     mesh.position.set(b.x, b.h / 2, b.z);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -224,6 +226,7 @@ export function createSkatepark(parkHalf = 80) {
     side: THREE.DoubleSide,
   });
 
+  let laneJumps = true;
   for (const k of kickers) {
     const geom = new THREE.BufferGeometry();
     const hw = k.w / 2;
@@ -273,6 +276,7 @@ export function createSkatepark(parkHalf = 80) {
     mesh.position.set(k.x, 0, k.z);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
+    k.mesh = mesh;
     group.add(mesh);
   }
 
@@ -285,8 +289,8 @@ export function createSkatepark(parkHalf = 80) {
     // ledge edges
     ...ledges.map((b) =>
       b.w > b.l
-        ? { x1: b.x - b.w / 2, z1: b.z, x2: b.x + b.w / 2, z2: b.z, y: b.h + 0.06 }
-        : { x1: b.x, z1: b.z - b.l / 2, x2: b.x, z2: b.z + b.l / 2, y: b.h + 0.06 }
+        ? { x1: b.x - b.w / 2, z1: b.z, x2: b.x + b.w / 2, z2: b.z, y: b.h + 0.06, ledge: true }
+        : { x1: b.x, z1: b.z - b.l / 2, x2: b.x, z2: b.z + b.l / 2, y: b.h + 0.06, ledge: true }
     ),
     // flat bars over the manual pads
     ...pads.map((b) => ({ x1: b.x - 5, z1: b.z, x2: b.x + 5, z2: b.z, y: b.h + 0.85 })),
@@ -311,11 +315,13 @@ export function createSkatepark(parkHalf = 80) {
     bar.rotation.y = -Math.atan2(dz, dx);
     bar.castShadow = true;
     group.add(bar);
+    r.meshes = [bar];
 
     for (const t of [0.06, 0.94]) {
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, r.y, 8), postMat);
       post.position.set(r.x1 + dx * t, r.y / 2, r.z1 + dz * t);
       group.add(post);
+      r.meshes.push(post);
     }
   }
 
@@ -332,7 +338,7 @@ export function createSkatepark(parkHalf = 80) {
       const t = Math.min(1, (ax - QP_NEAR) / 10);
       h = Math.max(h, t * t * 5.8);
     }
-    for (const b of ledges) if (Math.abs(x - b.x) <= b.w / 2 && Math.abs(z - b.z) <= b.l / 2) h = Math.max(h, b.h);
+    if (ledgesOn) for (const b of ledges) if (Math.abs(x - b.x) <= b.w / 2 && Math.abs(z - b.z) <= b.l / 2) h = Math.max(h, b.h);
     for (const b of pads) if (Math.abs(x - b.x) <= b.w / 2 && Math.abs(z - b.z) <= b.l / 2) h = Math.max(h, b.h);
     for (const p of pyramids) {
       const d = Math.max(Math.abs(x - p.x), Math.abs(z - p.z));
@@ -340,6 +346,7 @@ export function createSkatepark(parkHalf = 80) {
     }
 
     for (const k of kickers) {
+      if (k.lane && !laneJumps) continue;
       const dx = x - k.x;
       const dz = z - k.z;
       if (Math.abs(dx) <= k.w / 2 && Math.abs(dz) <= k.l / 2) {
@@ -356,6 +363,7 @@ export function createSkatepark(parkHalf = 80) {
 
   function findNearbyRail(x, y, z) {
     for (const r of rails) {
+      if (r.ledge && !ledgesOn) continue;
       const vx = r.x2 - r.x1;
       const vz = r.z2 - r.z1;
       const lenSq = vx * vx + vz * vz;
@@ -406,10 +414,11 @@ export function createSkatepark(parkHalf = 80) {
     pushOutBox(QP_NEAR, QP_FAR, -QP_HALF, QP_HALF, 'x-');
 
     // Grind ledges are solid from every side unless you are already above them
-    for (const b of ledges) pushOutBox(b.x - b.w / 2, b.x + b.w / 2, b.z - b.l / 2, b.z + b.l / 2, null);
+    if (ledgesOn) for (const b of ledges) pushOutBox(b.x - b.w / 2, b.x + b.w / 2, b.z - b.l / 2, b.z + b.l / 2, null);
 
     // Solid side & back walls of kickers
     for (const k of kickers) {
+      if (k.lane && !laneJumps) continue;
       const hw = k.w / 2;
       const hl = k.l / 2;
       const openSide = k.dir === 'z+' ? 'z-' : k.dir === 'z-' ? 'z+' : k.dir === 'x+' ? 'x-' : 'x+';
@@ -422,6 +431,17 @@ export function createSkatepark(parkHalf = 80) {
   return {
     group,
     floorMaterial: floor.material,
+    /** The grind ledges step aside for circuits that run through their corners. */
+    setLedges(on) {
+      ledgesOn = on;
+      for (const b of ledges) b.mesh.visible = on;
+      for (const r of rails) if (r.ledge) for (const mesh of r.meshes) mesh.visible = on;
+    },
+    /** The two jumps on the stadium circuit only exist while that circuit is the one in use. */
+    setLaneJumps(on) {
+      laneJumps = on;
+      for (const k of kickers) if (k.lane) k.mesh.visible = on;
+    },
     parkHalf: parkHalf - 2.2,
     fullHalf: parkHalf,
     quarterPipe: { near: QP_NEAR, far: QP_FAR, half: QP_HALF },

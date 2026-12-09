@@ -11,7 +11,8 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { createProgression, priceOf, RUN_SECONDS, MEDALS } from './progression.js';
 import { createSparks } from './fx.js';
 import { createPickups, createRivals } from './arcade.js';
-import { createRace, DIFFICULTY, trackPoint } from './race.js';
+import { createRace, DIFFICULTY, TRACKS, trackPoint } from './race.js';
+import { createMultiplayer } from './multiplayer.js';
 
 const PARK_HALF = 80; // half-width of the skateable plaza
 const WORLD_SCALE = PARK_HALF / 58;
@@ -94,7 +95,7 @@ const sparks = createSparks(scene);
 const pickups = createPickups(scene, park);
 const rivals = createRivals(ghosts.map((g) => g.name));
 const race = createRace({ scene, park, createSkaterMesh, labelsLayer: document.getElementById('labels-layer') });
-const game = { mode: 'tricks', difficulty: 'medium', laps: 3, padBoost: 0, lastRaceRows: '' };
+const game = { mode: 'tricks', difficulty: 'medium', track: 'stadium', laps: 3, padBoost: 0, lastRaceRows: '', offLane: false, themed: false };
 
 // Sky, day/night cycle, weather and the world outside the park
 const env = createEnvironment({
@@ -148,6 +149,7 @@ const state = {
   flipRollTarget: 0,
   flipYawTarget: 0,
   boardPitch: 0,
+  moveHeading: Math.PI,
   score: 0,
   comboScore: 0,
   comboMult: 0,
@@ -302,6 +304,8 @@ function openSkaters() {
   run.active = false;
   run.fire = 0;
   race.stop();
+  restoreWorld();
+  game.offLane = false;
   raceHudEl.classList.add('hidden');
   appEl.classList.remove('racing');
   state.started = false;
@@ -329,7 +333,7 @@ const racePosEl = document.getElementById('race-pos');
 const raceLapEl = document.getElementById('race-lap');
 const raceTimeEl = document.getElementById('race-time');
 const raceCountEl = document.getElementById('race-count');
-const ORD = ['', '1st', '2nd', '3rd', '4th'];
+const ORD = ['', '1st', '2nd', '3rd', '4th', '5th', '6th', '7th'];
 
 function formatRaceTime(t) {
   if (t == null) return '—';
@@ -343,17 +347,46 @@ const raceIntro =
 
 function setMode(mode) {
   game.mode = mode;
-  modeIntroEl.textContent = mode === 'race' ? raceIntro : trickIntro;
+  const trk = TRACKS[game.track];
+  modeIntroEl.textContent = mode === 'race' ? `${raceIntro} ${trk.label}: ${trk.blurb}` : trickIntro;
+  document.getElementById('track-row').classList.toggle('hidden', mode !== 'race');
+  document.querySelectorAll('#track-row .track-btn').forEach((b) => b.classList.toggle('active', b.dataset.track === game.track));
+  race.showTrack(mode === 'race' ? game.track : 'stadium');
   document.querySelectorAll('.mode-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
   document.getElementById('diff-row').classList.toggle('hidden', mode !== 'race');
-  document.getElementById('btn-drop-in').textContent = mode === 'race' ? `Start Race · ${DIFFICULTY[game.difficulty].label}` : 'Drop In';
+  document.getElementById('btn-drop-in').textContent =
+    mode === 'race' ? `Start Race · ${trk.label} · ${DIFFICULTY[game.difficulty].label}` : 'Drop In';
 }
 
 document.querySelectorAll('.mode-btn').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
-document.querySelectorAll('.diff-btn').forEach((b) =>
+document.querySelectorAll('#track-row .track-btn').forEach((b) =>
+  b.addEventListener('click', () => {
+    game.track = b.dataset.track;
+    setMode('race');
+  })
+);
+
+// Themed circuits bring their own weather; hand the sky back when the race is over
+function applyTrackWorld() {
+  const w = race.track.weather;
+  game.themed = !!w;
+  if (w) {
+    env.setWeather(w.name, 1e9);
+    env.setTime(w.time);
+    env.pauseCycle(true);
+  }
+}
+function restoreWorld() {
+  if (!game.themed) return;
+  game.themed = false;
+  env.pauseCycle(false);
+  env.setWeather('Clear', 60);
+}
+
+document.querySelectorAll('#diff-row .diff-btn').forEach((b) =>
   b.addEventListener('click', () => {
     game.difficulty = b.dataset.diff;
-    document.querySelectorAll('.diff-btn').forEach((o) => o.classList.toggle('active', o === b));
+    document.querySelectorAll('#diff-row .diff-btn').forEach((o) => o.classList.toggle('active', o === b));
     setMode('race');
   })
 );
@@ -362,8 +395,9 @@ document.querySelectorAll('.diff-btn').forEach((b) =>
 if (urlParams.has('laps')) game.laps = Math.max(1, parseInt(urlParams.get('laps'), 10) || 3);
 if (DIFFICULTY[urlParams.get('diff')]) {
   game.difficulty = urlParams.get('diff');
-  document.querySelectorAll('.diff-btn').forEach((o) => o.classList.toggle('active', o.dataset.diff === game.difficulty));
+  document.querySelectorAll('#diff-row .diff-btn').forEach((o) => o.classList.toggle('active', o.dataset.diff === game.difficulty));
 }
+if (TRACKS[urlParams.get('track')]) game.track = urlParams.get('track');
 if (urlParams.get('mode') === 'race') setMode('race');
 if (urlParams.has('debug')) window.__game = { state, race, park, trackPoint };
 
@@ -432,12 +466,43 @@ function showResults(cfg) {
 }
 
 function startGame() {
-  if (game.mode === 'race') startRace();
+  if (mp.inRoom) mp.showLobby();
+  else if (game.mode === 'race') startRace();
   else startRun();
 }
 
-function startRace() {
+// Multiplayer: the lobby decides track and laps, then every player starts the same race
+const mp = createMultiplayer({
+  scene,
+  createSkaterMesh,
+  labelsLayer: document.getElementById('labels-layer'),
+  getCharacter: () => state.character,
+  onStart: ({ track, laps, slot }) => {
+    game.track = track;
+    setMode('race');
+    startRace({ multi: true, slot, laps });
+  },
+  onLeave: () => {
+    if (race.active && race.multi) openSkaters();
+  },
+});
+document.getElementById('btn-multiplayer').addEventListener('click', (e) => {
+  e.currentTarget.blur();
+  startOverlay.classList.add('hidden');
+  mp.open();
+});
+document.getElementById('mp-close').addEventListener('click', () => {
+  if (!state.started) startOverlay.classList.remove('hidden');
+});
+document.getElementById('mp-leave').addEventListener('click', () => startOverlay.classList.remove('hidden'));
+if (mp.invited) {
+  startOverlay.classList.add('hidden');
+  mp.open();
+}
+
+function startRace(opts = {}) {
   audio.unlock();
+  mp.hide();
   startOverlay.classList.add('hidden');
   resultsOverlay.classList.add('hidden');
   run.active = false;
@@ -447,10 +512,14 @@ function startRace() {
   appEl.classList.remove('on-fire');
   appEl.classList.add('racing');
   resetSkater();
-  const pose = race.begin(game.difficulty, game.laps);
+  race.showTrack(game.track);
+  applyTrackWorld();
+  const pose = race.begin(game.difficulty, opts.laps || game.laps, opts);
   state.x = pose.x;
   state.z = pose.z;
   state.heading = pose.heading;
+  state.moveHeading = pose.heading;
+  game.offLane = false;
   state.score = 0;
   state.displayScore = 0;
   state.comboScore = 0;
@@ -472,12 +541,19 @@ function startRace() {
 }
 
 function endRace(info) {
-  const place = info.dnf ? 4 : info.place;
+  const multi = race.multi;
+  const field = info.rows.length;
+  const place = info.dnf ? field : info.place;
   const cfg = DIFFICULTY[race.difficulty];
-  const prize = cfg.prize[place - 1];
+  const prize = multi ? [100, 60, 40, 25, 15, 15, 15][place - 1] : cfg.prize[place - 1];
+  if (multi) mp.setLocal({ x: state.x, y: state.y, z: state.z, h: state.heading, total: race.total, fin: info.finishTime });
   const coins = prize + run.picked;
-  const res = progress.finishRace(race.difficulty, coins, info.dnf ? null : info.finishTime);
+  const trk = race.track;
+  const bestKey = trk.id === 'stadium' ? race.difficulty : `${trk.id}:${race.difficulty}`;
+  const res = progress.finishRace(race.difficulty, coins, info.dnf ? null : info.finishTime, multi ? `mp:${trk.id}` : bestKey);
   race.stop();
+  restoreWorld();
+  game.offLane = false;
   state.started = false;
   state.charging = false;
   keys.clear();
@@ -487,32 +563,39 @@ function endRace(info) {
   raceHudEl.classList.add('hidden');
   appEl.classList.remove('racing');
   showResults({
-    title: `RACE OVER · ${cfg.label.toUpperCase()}`,
-    medal: ['gold', 'silver', 'bronze', 'none'][place - 1],
+    title: multi ? `MULTIPLAYER · ${trk.label.toUpperCase()}` : `RACE OVER · ${trk.label.toUpperCase()} · ${cfg.label.toUpperCase()}`,
+    medal: ['gold', 'silver', 'bronze'][place - 1] || 'none',
     medalLabel: info.dnf ? 'DNF' : ORD[place],
     headline: info.dnf ? 'Did not finish' : formatRaceTime(info.finishTime),
     flag: res.newBest ? `NEW BEST TIME ON ${cfg.label.toUpperCase()}` : place === 1 ? 'WINNER' : '',
     cells: [
-      ['Finished', `${ORD[place]} of 4`],
+      ['Finished', `${ORD[place]} of ${field}`],
       ['Best lap', formatRaceTime(info.bestLap)],
       ['Best time', formatRaceTime(res.best)],
       ['Coins grabbed', run.picked],
     ],
     coins,
     coinsDetail: `(${prize} prize${run.picked ? ` + ${run.picked} grabbed` : ''})`,
-    next:
-      place === 1
+    next: multi
+      ? place === 1
+        ? 'You beat your friends. Head back to the lobby for another.'
+        : `${info.rows[0].name} took the win. Rematch from the lobby.`
+      : place === 1
         ? race.difficulty === 'hard'
           ? 'You beat the fastest crew. Now go for a better time.'
           : `Won on ${cfg.label}. Try ${race.difficulty === 'easy' ? 'Medium' : 'Hard'} for a bigger prize.`
         : `Win pays ${cfg.prize[0]} coins on ${cfg.label}.`,
-    progress: (4 - place) / 3,
+    progress: field > 1 ? (field - place) / (field - 1) : 1,
   });
+  if (multi) document.getElementById('btn-retry').textContent = 'Back to Lobby (Enter)';
 }
 
 function startRun() {
   audio.unlock();
   race.stop();
+  race.showTrack('stadium');
+  restoreWorld();
+  game.offLane = false;
   raceHudEl.classList.add('hidden');
   appEl.classList.remove('racing');
   startOverlay.classList.add('hidden');
@@ -762,6 +845,7 @@ function resetSkater() {
   state.vz = 0;
   state.speed = 0;
   state.heading = Math.PI;
+  state.moveHeading = Math.PI;
   state.onGround = true;
   state.grinding = false;
   state.flipRoll = 0;
@@ -773,6 +857,7 @@ function resetSkater() {
 // Input listeners
 window.addEventListener('keydown', (e) => {
   keys.add(e.code);
+  if (!document.getElementById('mp-overlay').classList.contains('hidden')) return;
   if (!state.started && (e.code === 'Space' || e.code === 'Enter')) {
     e.preventDefault();
     startGame();
@@ -997,6 +1082,10 @@ function animate(now) {
   // Race: countdown, laps, positions, boost pads
   game.padBoost = Math.max(0, game.padBoost - dt);
   if (race.active) {
+    if (race.multi) {
+      race.setRemoteRows(mp.rows());
+      mp.setLocal({ x: state.x, y: state.y, z: state.z, h: state.heading, total: race.total, fin: null });
+    }
     const info = race.update(dt, elapsed, state.x, state.z, camera, !!renderer);
     if (info.locked) state.stun = Math.max(state.stun, 0.05);
     for (const ev of info.events) {
@@ -1017,6 +1106,7 @@ function animate(now) {
       }
     }
     if (info.wrongWay) showBanner('WRONG WAY', 'bail');
+    game.offLane = info.phase === 'racing' && !info.onLane;
     const posLabel = ORD[info.place];
     if (racePosEl.textContent !== posLabel) {
       if (racePosEl.textContent && info.phase === 'racing' && ORD.indexOf(posLabel) < ORD.indexOf(racePosEl.textContent)) audio.overtake();
@@ -1036,6 +1126,8 @@ function animate(now) {
     if (info.phase === 'done') endRace(info);
   }
 
+  mp.update(dt, camera, !!renderer);
+
   state.stun = Math.max(0, state.stun - dt);
   if (state.started && state.stun > 0) {
     state.speed *= Math.pow(0.05, dt);
@@ -1047,12 +1139,18 @@ function animate(now) {
       if (right) state.heading -= turnSpeed * dt;
     }
 
-    const maxSpeed = 24 * boost * (run.fire > 0 ? 1.15 : 1) * (game.padBoost > 0 ? 1.28 : 1);
+    // Surface rules for the themed circuits: sand off the line drags, ice barely grips
+    const surf = race.active ? race.track : null;
+    const sandDrag = surf && surf.offLaneDrag && game.offLane && state.onGround ? surf.offLaneDrag : 1;
+    const accelMul = surf && surf.accel ? surf.accel : 1;
+    const coast = surf && surf.coast ? surf.coast : 0.28;
+    if (sandDrag < 1 && Math.abs(state.speed) > 6 && Math.random() < dt * 24) sparks.burst(state.x, state.y, state.z, 2, 0xd9b074, 3);
+    const maxSpeed = 24 * boost * (run.fire > 0 ? 1.15 : 1) * (game.padBoost > 0 ? 1.28 : 1) * sandDrag;
     const cruise = maxSpeed * throttle;
     if (forward && state.speed > cruise) state.speed = Math.max(cruise, state.speed * Math.pow(0.28, dt));
-    else if (forward) state.speed = Math.min(cruise, state.speed + 28 * dt);
+    else if (forward) state.speed = Math.min(cruise, state.speed + 28 * accelMul * dt);
     else if (backward) state.speed = Math.max(-10, state.speed - 24 * dt);
-    else state.speed *= Math.pow(0.28, dt);
+    else state.speed *= Math.pow(coast, dt);
   }
 
   if (state.grinding) {
@@ -1067,8 +1165,16 @@ function animate(now) {
       state.vy = 2.0;
     }
   } else {
-    state.vx = Math.sin(state.heading) * state.speed;
-    state.vz = Math.cos(state.heading) * state.speed;
+    // On ice the board points one way while you keep sliding another; it only slowly comes round
+    const grip = race.active && race.track.grip ? race.track.grip : 0;
+    if (!grip) state.moveHeading = state.heading;
+    else if (state.onGround) {
+      const slip = Math.atan2(Math.sin(state.heading - state.moveHeading), Math.cos(state.heading - state.moveHeading));
+      state.moveHeading += slip * Math.min(1, dt * grip);
+      if (Math.abs(slip) > 0.35 && Math.abs(state.speed) > 8 && Math.random() < dt * 30) sparks.burst(state.x, state.y, state.z, 2, 0xe8f6ff, 3.5);
+    }
+    state.vx = Math.sin(state.moveHeading) * state.speed;
+    state.vz = Math.cos(state.moveHeading) * state.speed;
     state.x += state.vx * dt;
     state.z += state.vz * dt;
 
