@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>PIXEL PLAZA — Skate</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap"
+      rel="stylesheet"
+    />
+    <script type="module" crossorigin src="./assets/index-DXyiU6jq.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DJ_VCuDQ.css">
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="scene"></canvas>
+
+      <!-- Top HUD -->
+      <header class="hud-top">
+        <div class="hud-card brand-card">
+          <div class="brand-row">
+            <span class="live-dot"></span>
+            <span class="brand-title">PIXEL PLAZA</span>
+            <span class="brand-pill">SKATE</span>
+          </div>
+          <div class="metrics-grid">
+            <div class="metric">
+              <span class="metric-label">Tricks / min</span>
+              <span class="metric-value" id="metric-sales">4,280</span>
+            </div>
+            <div class="metric">
+              <span class="metric-label">Combos / min</span>
+              <span class="metric-value" id="metric-orders">1,420</span>
+            </div>
+            <div class="metric">
+              <span class="metric-label">Skaters</span>
+              <span class="metric-value" id="metric-skaters">5 online</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hud-right">
+          <div class="hud-card score-card">
+            <div class="score-row">
+              <span class="score-label">SCORE</span>
+              <span class="score-value" id="score-value">0</span>
+            </div>
+            <div class="run-row">
+              <span class="run-timer" id="run-timer">1:30</span>
+              <span class="coin-chip" title="Coins"><span class="coin-dot"></span><span id="coin-value">0</span></span>
+            </div>
+            <div class="combo-row" id="combo-row">
+              <span class="combo-tricks" id="combo-tricks"></span>
+              <span class="combo-mult" id="combo-mult"></span>
+            </div>
+            <div class="combo-bar"><div class="combo-bar-fill" id="combo-bar-fill"></div></div>
+            <div class="fire-row">
+              <span class="fire-label" id="fire-label">HYPE</span>
+              <div class="fire-bar"><div class="fire-bar-fill" id="fire-bar-fill"></div></div>
+            </div>
+            <div class="letters-row" id="letters-row">
+              <span>S</span><span>K</span><span>A</span><span>T</span><span>E</span>
+            </div>
+          </div>
+
+          <div class="hud-actions">
+            <button class="icon-btn" id="btn-character" title="Change Pixel Skater" aria-label="Change Pixel Skater">
+              Skater: <span id="char-label">Baggy</span>
+            </button>
+            <button class="icon-btn" id="btn-camera" title="Switch Camera (C)" aria-label="Switch Camera">
+              Cam: <span id="cam-label">Follow</span>
+            </button>
+            <button class="icon-btn" id="btn-sound" title="Toggle Sound (M)" aria-label="Toggle Sound">
+              Sound: <span id="sound-label">On</span>
+            </button>
+            <button class="icon-btn" id="btn-weather" title="Change Weather (V)" aria-label="Change Weather">
+              Weather: <span id="weather-label">Clear</span>
+            </button>
+            <button class="icon-btn" id="btn-time" title="Skip Time of Day (T)" aria-label="Skip Time of Day">
+              Time: <span id="time-label">Day</span>
+            </button>
+            <button class="icon-btn" id="btn-reset" title="Reset Position (R)" aria-label="Reset Position">
+              Reset
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Receipt-Styled Quest Checklist -->
+      <aside class="receipt-card" id="receipt-card" aria-label="Trick Quests">
+        <div class="receipt-header">
+          <span>SESSION RECEIPT</span>
+          <span class="receipt-progress" id="receipt-progress">0/4</span>
+        </div>
+        <div class="receipt-divider"></div>
+        <ul class="receipt-list" id="receipt-list">
+          <li data-quest="ollie"><span class="q-box">[ ]</span> LAND AN OLLIE</li>
+          <li data-quest="flip"><span class="q-box">[ ]</span> LAND KICK/HEELFLIP</li>
+          <li data-quest="grind"><span class="q-box">[ ]</span> 50-50 RAIL GRIND</li>
+          <li data-quest="score"><span class="q-box">[ ]</span> HIT 1,000 SCORE</li>
+        </ul>
+        <div class="receipt-divider"></div>
+        <div class="receipt-footer">THANK YOU FOR SHREDDING</div>
+      </aside>
+
+      <!-- Live standings against the AI skaters -->
+      <aside class="rank-card" id="rank-card" aria-label="Live standings">
+        <div class="rank-title">LIVE STANDINGS</div>
+        <ol class="rank-list" id="rank-list"></ol>
+      </aside>
+
+      <!-- Race HUD -->
+      <div class="race-hud hidden" id="race-hud">
+        <div class="race-pos" id="race-pos">4th</div>
+        <div class="race-meta"><span id="race-lap">Lap 1/3</span><span id="race-time">0:00.0</span></div>
+      </div>
+      <div class="race-count" id="race-count"></div>
+
+      <button class="hud-toggle" id="btn-hud" type="button" title="Hide or show panels (H)">Hide HUD</button>
+
+      <!-- Trick Toast -->
+      <div class="trick-banner" id="trick-banner" aria-live="polite"></div>
+
+      <!-- Floating Multiplayer Labels -->
+      <div class="labels-layer" id="labels-layer"></div>
+
+      <!-- Desktop Controls Bar -->
+      <footer class="controls-bar" id="controls-bar">
+        <span><kbd>WASD</kbd> / <kbd>Arrows</kbd> Ride</span>
+        <span><kbd>Space</kbd> Ollie (hold to charge)</span>
+        <span><kbd>J</kbd> Kickflip</span>
+        <span><kbd>K</kbd> Heelflip</span>
+        <span><kbd>L</kbd> Shuvit</span>
+        <span><kbd>Shift</kbd> Boost</span>
+        <span><kbd>G</kbd> Race / Tricks</span>
+        <span><kbd>H</kbd> HUD</span>
+        <span><kbd>C</kbd> Camera</span>
+        <span><kbd>V</kbd> Weather</span>
+        <span><kbd>T</kbd> Time</span>
+      </footer>
+
+      <!-- Mobile Touch Controls -->
+      <div class="touch-controls" id="touch-controls">
+        <div class="joystick" id="joystick" aria-label="Move joystick">
+          <div class="joystick-ring"></div>
+          <div class="joystick-knob" id="joystick-knob"></div>
+        </div>
+        <div class="touch-tricks">
+          <button class="touch-trick primary" data-action="ollie">OLLIE</button>
+          <button class="touch-trick" data-action="kickflip">KICKFLIP</button>
+          <button class="touch-trick" data-action="heelflip">HEELFLIP</button>
+          <button class="touch-trick" data-action="shuvit">SHUVIT</button>
+          <button class="touch-btn touch-boost" data-key="ShiftLeft" aria-label="Boost">BOOST</button>
+        </div>
+      </div>
+
+      <!-- Drop-In & Pixel Character Picker Overlay -->
+      <div class="overlay" id="start-overlay">
+        <div class="overlay-card">
+          <div class="overlay-badge">
+            <span class="live-dot"></span>
+            SKATE ARENA · PIXEL PLAZA
+          </div>
+          <h1>PIXEL PLAZA <span class="accent">SKATE</span></h1>
+          <p id="mode-intro">
+            You get 90 seconds. Chain tricks to build a multiplier, land clean to bank it, and earn coins to unlock
+            every skater. Grab coins and the S-K-A-T-E letters, fill the hype bar to go On Fire for double points, and
+            beat the other skaters on the live standings. Land mid-flip and the whole combo is gone.
+          </p>
+          <div class="mode-row" id="mode-row">
+            <button class="mode-btn active" data-mode="tricks" type="button">Trick Run</button>
+            <button class="mode-btn" data-mode="race" type="button">Race</button>
+          </div>
+          <div class="track-row hidden" id="track-row">
+            <button class="track-btn active" data-track="space" type="button">Moon Base</button>
+            <button class="track-btn" data-track="nature" type="button">Woods</button>
+            <button class="track-btn" data-track="stadium" type="button">Stadium</button>
+            <button class="track-btn" data-track="ice" type="button">Ice Ring</button>
+            <button class="track-btn" data-track="desert" type="button">Desert Dunes</button>
+          </div>
+          <div class="diff-row hidden" id="diff-row">
+            <span>NPC difficulty</span>
+            <button class="diff-btn" data-diff="easy" type="button">Easy</button>
+            <button class="diff-btn active" data-diff="medium" type="button">Medium</button>
+            <button class="diff-btn" data-diff="hard" type="button">Hard</button>
+          </div>
+          <div class="char-picker-header">
+            <span>Choose Character · <span class="coin-chip"><span class="coin-dot"></span><span id="picker-coins">0</span></span></span>
+            <span class="char-selected-name" id="selected-char-name">Baggy</span>
+          </div>
+          <div class="char-grid" id="char-grid"></div>
+          <div class="build-tag" id="build-tag"></div>
+          <div class="start-actions">
+            <button class="cta-btn" id="btn-drop-in">Drop In</button>
+            <button class="ghost-btn" id="btn-multiplayer" type="button">Multiplayer</button>
+          </div>
+        </div>
+      </div>
+      <!-- Multiplayer lobby -->
+      <div class="overlay hidden" id="mp-overlay">
+        <div class="overlay-card mp-card">
+          <div class="mp-head">
+            <h2>Multiplayer Race</h2>
+            <button class="ghost-btn mp-x" id="mp-close" type="button" aria-label="Close">✕</button>
+          </div>
+          <div id="mp-entry">
+            <label class="mp-label" for="mp-name">Your name</label>
+            <input class="mp-input" id="mp-name" maxlength="14" autocomplete="off" spellcheck="false" />
+            <div class="mp-split">
+              <div class="mp-box">
+                <div class="mp-box-title">Host</div>
+                <p>Create a room and share the code. Up to 7 skaters.</p>
+                <button class="cta-btn" id="mp-host" type="button">Create Room</button>
+              </div>
+              <div class="mp-box">
+                <div class="mp-box-title">Join</div>
+                <input class="mp-input mp-code" id="mp-code" maxlength="6" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+                <button class="cta-btn" id="mp-join" type="button">Join Room</button>
+              </div>
+            </div>
+          </div>
+          <div id="mp-lobby" class="hidden">
+            <div class="mp-room">
+              <div>
+                <div class="mp-label">Room code</div>
+                <div class="mp-room-code" id="mp-room-code">-----</div>
+              </div>
+              <button class="ghost-btn" id="mp-copy" type="button">Copy invite link</button>
+            </div>
+            <div class="mp-label">Skaters <span id="mp-count">1/7</span></div>
+            <ul class="mp-players" id="mp-players"></ul>
+            <div class="mp-options">
+              <div class="mp-opt">
+                <button class="mp-track track-btn" data-track="space" type="button">Moon Base</button>
+                <button class="mp-track track-btn" data-track="nature" type="button">Woods</button>
+                <button class="mp-track track-btn" data-track="stadium" type="button">Stadium</button>
+                <button class="mp-track track-btn" data-track="ice" type="button">Ice Ring</button>
+                <button class="mp-track track-btn" data-track="desert" type="button">Desert Dunes</button>
+              </div>
+              <div class="mp-opt">
+                <button class="mp-laps diff-btn" data-laps="1" type="button">1 lap</button>
+                <button class="mp-laps diff-btn" data-laps="3" type="button">3 laps</button>
+                <button class="mp-laps diff-btn" data-laps="5" type="button">5 laps</button>
+              </div>
+            </div>
+            <div class="mp-wait hidden" id="mp-wait"></div>
+            <div class="res-actions">
+              <button class="cta-btn" id="mp-start" type="button">Start Race</button>
+              <button class="ghost-btn" id="mp-leave" type="button">Leave</button>
+            </div>
+          </div>
+          <div class="mp-status" id="mp-status"></div>
+        </div>
+      </div>
+        <!-- End-of-run results -->
+      <div class="overlay hidden" id="results-overlay">
+        <div class="overlay-card results-card">
+          <div class="overlay-badge" id="res-title">TIME'S UP</div>
+          <div class="medal" id="res-medal" data-medal="none">—</div>
+          <div class="res-score" id="res-score">0</div>
+          <div class="res-flag" id="res-flag"></div>
+          <div class="res-grid" id="res-grid"></div>
+          <div class="res-coins"><span class="coin-dot"></span>+<span id="res-coins">0</span> coins <small id="res-coins-detail"></small></div>
+          <div class="res-next" id="res-next"></div>
+          <div class="res-progress"><div class="res-progress-fill" id="res-progress-fill"></div></div>
+          <div class="res-unlock" id="res-unlock"></div>
+          <div class="res-actions">
+            <button class="cta-btn" id="btn-retry">Run It Back (Enter)</button>
+            <button class="ghost-btn" id="btn-skaters">Skaters</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>
