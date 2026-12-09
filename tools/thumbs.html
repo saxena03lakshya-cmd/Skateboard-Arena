@@ -48,9 +48,20 @@
         return url;
       }
 
+      // every render also goes into one atlas (cols x rows of CELL px), in roster order
+      const CELL = 96;
+      const COLS = 8;
+      const atlas = document.createElement('canvas');
+      atlas.width = CELL * COLS;
+      atlas.height = CELL * Math.ceil(CHARACTERS.length / COLS);
+      const actx = atlas.getContext('2d');
       window.__thumbs = (async () => {
         const out = {};
-        for (const id of CHARACTERS) out[id] = await shoot(id);
+        for (const [i, id] of CHARACTERS.entries()) {
+          out[id] = await shoot(id);
+          actx.drawImage(renderer.domElement, (i % COLS) * CELL, Math.floor(i / COLS) * CELL, CELL, CELL);
+        }
+        out.__atlas = atlas.toDataURL('image/webp', 0.86);
         return out;
       })();
     </script>

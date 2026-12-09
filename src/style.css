@@ -1810,3 +1810,31 @@ body,
   padding-left: 4px;
   padding-right: 4px;
 }
+
+
+/* picker and lobby icons come from one atlas image */
+.char-thumb {
+  display: block;
+  width: 36px;
+  height: 36px;
+}
+
+.mp-thumb {
+  display: block;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+}
+
+#app.compact .mp-thumb {
+  width: 16px;
+  height: 16px;
+}
+
+.char-option.locked .char-thumb {
+  filter: grayscale(1) brightness(0.45);
+}
+
+.char-option.locked.affordable .char-thumb {
+  filter: grayscale(0.4) brightness(0.8);
+}

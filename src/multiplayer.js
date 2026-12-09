@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { view } from './viewport.js';
 import { TRACKS } from './race.js';
-import { characterThumb, displayName, isCharacter, DEFAULT_CHARACTER } from './characters.js';
+import { applyThumb, displayName, isCharacter, DEFAULT_CHARACTER } from './characters.js';
 
 export const MAX_PLAYERS = 7;
 const PREFIX = 'pixelplaza-skate-';
@@ -118,8 +118,9 @@ export function createMultiplayer({ scene, createSkaterMesh, labelsLayer, getCha
       const p = net.players[i];
       const li = document.createElement('li');
       if (p) {
-        const img = document.createElement('img');
-        img.src = characterThumb(p.character);
+        const img = document.createElement('span');
+        img.className = 'mp-thumb';
+        applyThumb(img, p.character);
         img.title = displayName(p.character);
         img.alt = '';
         const span = document.createElement('span');

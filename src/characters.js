@@ -79,3 +79,16 @@ export const displayName = (id) => (MONSTERS[id] ? MONSTERS[id].name : id);
 export const characterGroup = (id) => (MONSTERS[id] ? MONSTERS[id].group : 'blob');
 export const characterModel = (id) => `${import.meta.env.BASE_URL}monsters/${id}.glb`;
 export const characterThumb = (id) => `${import.meta.env.BASE_URL}monsters/thumbs/${id}.png`;
+
+// All picker icons live in one image (tools/thumbs.html writes it): 8 per row, 96 px each, roster order.
+const ATLAS_COLS = 8;
+const ATLAS_ROWS = Math.ceil(ROSTER.length / ATLAS_COLS);
+const ATLAS_URL = `${import.meta.env.BASE_URL}monsters/thumbs-atlas.webp`;
+/** Point an element's background at this character's icon in the atlas. */
+export function applyThumb(el, id) {
+  const i = Math.max(0, ROSTER.indexOf(id));
+  el.style.backgroundImage = `url(${ATLAS_URL})`;
+  el.style.backgroundSize = `${ATLAS_COLS * 100}% ${ATLAS_ROWS * 100}%`;
+  el.style.backgroundPosition = `${((i % ATLAS_COLS) / (ATLAS_COLS - 1)) * 100}% ${(Math.floor(i / ATLAS_COLS) / (ATLAS_ROWS - 1)) * 100}%`;
+  el.style.backgroundRepeat = 'no-repeat';
+}
