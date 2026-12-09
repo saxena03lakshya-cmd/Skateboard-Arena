@@ -3,6 +3,25 @@ import { view } from './viewport.js';
 
 export const LANE_WIDTH = 10;
 
+/** Push a point of radius r out of any solid round prop it overlaps (props you can clear by jumping have a height). */
+export function pushOutCircles(solids, x, y, z, r = 0.65) {
+  for (const p of solids) {
+    const dx = x - p.x;
+    const dz = z - p.z;
+    const reach = p.r + r;
+    if (Math.abs(dx) > reach || Math.abs(dz) > reach || y >= p.h) continue;
+    const dist = Math.hypot(dx, dz);
+    if (dist >= reach) continue;
+    if (dist < 1e-4) {
+      x = p.x + reach;
+      continue;
+    }
+    x = p.x + (dx / dist) * reach;
+    z = p.z + (dz / dist) * reach;
+  }
+  return { x, z };
+}
+
 /* ---------- Circuits ---------- */
 
 function finish(raw) {
@@ -234,6 +253,7 @@ function padTexture() {
 /** Everything you can see for one circuit: surface, lane, gantry, pads and trackside dressing. */
 function buildTrackVisuals(track, park, shared) {
   const group = new THREE.Group();
+  const solids = []; // everything trackside you can crash into
   const { pts, length: L, step } = track;
   const N = pts.length;
   const m = new THREE.Matrix4();
@@ -318,6 +338,8 @@ function buildTrackVisuals(track, park, shared) {
   for (const side of [-1, 1]) {
     const post = new THREE.Mesh(new THREE.BoxGeometry(0.6, 8, 0.6), shared.steel);
     post.position.set(side * (LANE_WIDTH / 2 + 0.8), 4, 0);
+    const off = side * (LANE_WIDTH / 2 + 0.8);
+    solids.push({ x: start.x + Math.cos(startYaw) * off, z: start.z - Math.sin(startYaw) * off, r: 0.45, h: 8 });
     post.castShadow = true;
     gantry.add(post);
   }
@@ -376,11 +398,17 @@ function buildTrackVisuals(track, park, shared) {
 
   if (track.id === 'stadium') {
     const cones = new THREE.InstancedMesh(new THREE.ConeGeometry(0.38, 1.0, 10).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: 0xff6b1f, roughness: 0.6 }), inside.length);
-    inside.forEach((p, i) => cones.setMatrixAt(i, m.makeTranslation(p.x, 0, p.z)));
+    inside.forEach((p, i) => {
+      cones.setMatrixAt(i, m.makeTranslation(p.x, 0, p.z));
+      solids.push({ x: p.x, z: p.z, r: 0.45, h: 1.0 });
+    });
     cones.castShadow = true;
     const tyres = new THREE.InstancedMesh(new THREE.TorusGeometry(0.62, 0.26, 8, 14).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x1b1d21, roughness: 0.9 }), outside.length * 3);
     let ti = 0;
-    for (const p of outside) for (let k = 0; k < 3; k++) tyres.setMatrixAt(ti++, m.makeTranslation(p.x, 0.26 + k * 0.5, p.z));
+    for (const p of outside) {
+      for (let k = 0; k < 3; k++) tyres.setMatrixAt(ti++, m.makeTranslation(p.x, 0.26 + k * 0.5, p.z));
+      solids.push({ x: p.x, z: p.z, r: 0.9, h: 1.5 });
+    }
     tyres.castShadow = true;
     group.add(cones, tyres);
   } else if (track.id === 'ice') {
@@ -391,6 +419,7 @@ function buildTrackVisuals(track, park, shared) {
       const s = 1.1 + rand(i) * 1.1;
       m.compose(v.set(p.x, 0.1, p.z), q.setFromAxisAngle(yAxis, rand(i + 7) * 6), sc.set(s * 1.5, s * 0.6, s));
       bankMesh.setMatrixAt(i, m);
+      solids.push({ x: p.x, z: p.z, r: s * 1.25, h: s * 0.6 + 0.1 });
     });
     bankMesh.castShadow = true;
     const shards = outside.filter(clear);
@@ -403,6 +432,7 @@ function buildTrackVisuals(track, park, shared) {
       const s = 0.7 + rand(i + 3) * 1.0;
       m.compose(v.set(p.x, 0, p.z), q.setFromAxisAngle(yAxis, rand(i) * 6), sc.set(s, s, s));
       shardMesh.setMatrixAt(i * 2, m);
+      solids.push({ x: p.x, z: p.z, r: 0.7 * s, h: 3.2 * s }, { x: p.x + 0.9, z: p.z + 0.5, r: 0.45 * s, h: 2 * s });
       m.compose(v.set(p.x + 0.9, 0, p.z + 0.5), q.setFromAxisAngle(new THREE.Vector3(0.3, 0, 0.2).normalize(), 0.35), sc.set(s * 0.6, s * 0.65, s * 0.6));
       shardMesh.setMatrixAt(i * 2 + 1, m);
     });
@@ -421,6 +451,7 @@ function buildTrackVisuals(track, park, shared) {
       const yaw = rand(i + 5) * 6;
       m.compose(v.set(p.x, 0, p.z), q.setFromAxisAngle(yAxis, yaw), sc.set(s, s, s));
       trunks.setMatrixAt(i, m);
+      solids.push({ x: p.x, z: p.z, r: 0.5 * s, h: 3.6 * s });
       for (const side of [-1, 1]) {
         const ax = p.x + Math.cos(yaw) * 0.75 * s * side;
         const az = p.z - Math.sin(yaw) * 0.75 * s * side;
@@ -436,13 +467,14 @@ function buildTrackVisuals(track, park, shared) {
       const s = 0.6 + rand(i + 11) * 1.1;
       m.compose(v.set(p.x, s * 0.3, p.z), q.setFromAxisAngle(yAxis, rand(i) * 6), sc.set(s * 1.3, s * 0.75, s));
       rockMesh.setMatrixAt(i, m);
+      solids.push({ x: p.x, z: p.z, r: 1.15 * s, h: 1.1 * s });
     });
     rockMesh.castShadow = true;
     group.add(trunks, arms, rockMesh);
   }
 
   group.visible = false;
-  return { group, lights, padS };
+  return { group, lights, padS, solids };
 }
 
 /**
@@ -715,6 +747,13 @@ export function createRace({ scene, park, createSkaterMesh, labelsLayer, arenas 
     get active() { return st.active; },
     get difficulty() { return st.difficulty; },
     get track() { return track; },
+    /** Solid trackside props of the circuit on show (cones, tyres, banks, shards, cacti, rocks, gantry). */
+    get solids() {
+      return visuals[track.id].solids;
+    },
+    collideProps(x, y, z) {
+      return pushOutCircles(visuals[track.id].solids, x, y, z);
+    },
     get total() { return st.total; },
     get multi() { return st.multi; },
     setRemoteRows(rows) { st.remoteRows = rows; },

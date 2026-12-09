@@ -188,6 +188,13 @@ export class SkateAudio {
     this.musicTimer = null;
   }
 
+  /** Bump into something; size 0..1. */
+  thud(size = 0.5) {
+    if (!this.enabled || !this.ctx) return;
+    this.tone(120, 0, 0.16, 0.12 + size * 0.2, 'square', 45);
+    this.tone(64, 0.01, 0.22, 0.1 + size * 0.18, 'sine', 32);
+  }
+
   bail() {
     if (!this.enabled || !this.ctx) return;
     this.tone(220, 0, 0.35, 0.2, 'sawtooth', 55);

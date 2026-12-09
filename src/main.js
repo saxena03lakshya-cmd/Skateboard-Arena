@@ -11,7 +11,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { createProgression, priceOf, RUN_SECONDS, MEDALS } from './progression.js';
 import { createSparks } from './fx.js';
 import { createPickups, createRivals } from './arcade.js';
-import { createRace, DIFFICULTY, TRACKS, trackPoint } from './race.js';
+import { createRace, DIFFICULTY, TRACKS, trackPoint, pushOutCircles } from './race.js';
 import { createMultiplayer } from './multiplayer.js';
 import { createArena } from './arenas.js';
 
@@ -95,7 +95,13 @@ const progress = createProgression();
 const sparks = createSparks(scene);
 const pickups = createPickups(scene, park);
 const rivals = createRivals(ghosts.map((g) => g.name));
-const game = { themedArena: false, shownTrack: 'stadium', mode: 'tricks', difficulty: 'medium', track: 'stadium', laps: 3, padBoost: 0, lastRaceRows: '', offLane: false, themed: false };
+// Plaza props from the outer world that stand inside the stadium's skateable area
+const STADIUM_SOLIDS = [
+  ...[[-51, -51], [51, -51]].map(([x, z]) => ({ x: x * WORLD_SCALE, z: z * WORLD_SCALE, r: 2.5 * WORLD_SCALE, h: 9 })), // palm planters
+  ...[[-55, -24], [55, -24], [-26, 56], [26, 56]].map(([x, z]) => ({ x: x * WORLD_SCALE, z: z * WORLD_SCALE, r: 0.3, h: 12 })), // banner poles
+];
+
+const game = { hitCooldown: 0, checkImpact: false, predX: 0, predZ: 0, themedArena: false, shownTrack: 'stadium', mode: 'tricks', difficulty: 'medium', track: 'stadium', laps: 3, padBoost: 0, lastRaceRows: '', offLane: false, themed: false };
 // Ice and desert are their own arenas: different obstacles, centrepiece and surroundings
 const arenas = { ice: createArena('ice', PARK_HALF), desert: createArena('desert', PARK_HALF) };
 scene.add(arenas.ice.group, arenas.desert.group);
@@ -753,7 +759,7 @@ function addTrick(name, basePts) {
 }
 
 // Landing with the board still mid-flip throws the whole combo away
-function bail() {
+function bail(label = 'BAILED') {
   const lost = state.comboScore * state.comboMult;
   state.comboScore = 0;
   state.comboMult = 0;
@@ -768,7 +774,7 @@ function bail() {
   if (run.fire <= 0) run.hype = Math.max(0, run.hype - 0.3);
   audio.bail();
   sparks.burst(state.x, state.y, state.z, 26, 0xff5a5a, 6);
-  showBanner(lost > 0 ? `BAILED  −${lost.toLocaleString()}` : 'BAILED', 'bail');
+  showBanner(lost > 0 ? `${label}  −${lost.toLocaleString()}` : label, 'bail');
   appEl.classList.remove('hit-flash');
   void appEl.offsetWidth;
   appEl.classList.add('hit-flash');
@@ -1216,7 +1222,13 @@ function animate(now) {
     state.x += state.vx * dt;
     state.z += state.vz * dt;
 
-    const resolved = park.resolveCollisions(state.x, state.y, state.z);
+    // where the skater would be with nothing in the way; any push back from here is a hit
+    game.predX = state.x;
+    game.predZ = state.z;
+    game.checkImpact = true;
+    let resolved = park.resolveCollisions(state.x, state.y, state.z);
+    resolved = race.collideProps(resolved.x, state.y, resolved.z);
+    if (!game.themedArena) resolved = pushOutCircles(STADIUM_SOLIDS, resolved.x, state.y, resolved.z);
     state.x = resolved.x;
     state.z = resolved.z;
 
@@ -1277,6 +1289,31 @@ function animate(now) {
   // Keep inside park walls
   state.x = Math.max(-park.parkHalf, Math.min(park.parkHalf, state.x));
   state.z = Math.max(-park.parkHalf, Math.min(park.parkHalf, state.z));
+
+  // Hitting things: anything that pushed the skater back this frame costs speed, by how head-on it was
+  game.hitCooldown = Math.max(0, game.hitCooldown - dt);
+  if (game.checkImpact) {
+    game.checkImpact = false;
+    const px = state.x - game.predX;
+    const pz = state.z - game.predZ;
+    const push = Math.hypot(px, pz);
+    if (push > 0.01 && Math.abs(state.speed) > 1) {
+      const sgn = Math.sign(state.speed);
+      const headOn = Math.max(0, -((Math.sin(state.moveHeading) * sgn * px) / push + (Math.cos(state.moveHeading) * sgn * pz) / push));
+      if (headOn > 0.04) {
+        const impact = Math.abs(state.speed) * headOn;
+        state.speed *= 1 - 0.85 * headOn;
+        if (impact > 5 && game.hitCooldown <= 0) {
+          game.hitCooldown = 0.35;
+          state.shake = Math.max(state.shake, Math.min(0.7, impact / 26));
+          audio.thud(Math.min(1, impact / 24));
+          sparks.burst(state.x, state.y + 0.6, state.z, Math.round(4 + impact / 2), 0xf4f1e8, 3.5);
+          if (impact > 17 && state.started) bail('CRASHED');
+          else if (impact > 10) showBanner('BUMP', 'bail');
+        }
+      }
+    }
+  }
 
   // Combo decay
   if (state.comboMult > 0 && state.onGround && !state.grinding) {
