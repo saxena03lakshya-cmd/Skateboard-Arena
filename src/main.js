@@ -66,6 +66,81 @@ dirLight.shadow.camera.right = 80 * WORLD_SCALE;
 dirLight.shadow.camera.top = 80 * WORLD_SCALE;
 dirLight.shadow.camera.bottom = -80 * WORLD_SCALE;
 dirLight.shadow.bias = -0.0006;
+
+/*
+ * Adaptive quality. The game was tuned on a fast Mac; slower laptops and phones need less.
+ * Start from a guess based on the device, then step down while frames are slow, and remember
+ * the level that works for this device.
+ */
+const QUALITY = [
+  { ratio: 2, shadow: 4096, shadows: true },
+  { ratio: 1.5, shadow: 2048, shadows: true },
+  { ratio: 1.15, shadow: 1024, shadows: true },
+  { ratio: 0.9, shadow: 1024, shadows: false },
+  { ratio: 0.7, shadow: 512, shadows: false },
+];
+const QUALITY_KEY = 'pixelplaza.quality.v1';
+const quality = { level: 0, applied: -1, frames: 0, time: 0, settle: 4, good: 0 };
+try {
+  const saved = Number(localStorage.getItem(QUALITY_KEY));
+  if (Number.isInteger(saved) && saved >= 0 && saved < QUALITY.length && localStorage.getItem(QUALITY_KEY) !== null) quality.level = saved;
+  else quality.level = view.touch ? 2 : (navigator.hardwareConcurrency || 4) <= 4 ? 2 : 1;
+} catch {
+  quality.level = view.touch ? 2 : 1;
+}
+function applyQuality() {
+  if (!renderer || quality.applied === quality.level) return;
+  const q = QUALITY[quality.level];
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.ratio));
+  renderer.setSize(view.w, view.h);
+  renderer.shadowMap.enabled = q.shadows;
+  if (dirLight.shadow.mapSize.x !== q.shadow) {
+    dirLight.shadow.mapSize.set(q.shadow, q.shadow);
+    if (dirLight.shadow.map) {
+      dirLight.shadow.map.dispose();
+      dirLight.shadow.map = null;
+    }
+  }
+  quality.applied = quality.level;
+  try {
+    localStorage.setItem(QUALITY_KEY, String(quality.level));
+  } catch {
+    /* private mode */
+  }
+}
+applyQuality();
+
+/** Called every frame with the real (uncapped) frame time. */
+function tuneQuality(rawDt) {
+  if (!renderer || document.hidden || rawDt > 3) return; // ignore tab switches
+  quality.frames++;
+  quality.time += Math.min(rawDt, 1);
+  if (quality.time < 2) return;
+  const fps = quality.frames / quality.time;
+  quality.frames = 0;
+  quality.time = 0;
+  if (quality.settle > 0 && fps >= 20) {
+    quality.settle--; // first seconds include model and texture loading (unless it is hopeless anyway)
+    return;
+  }
+  if (fps < 42 && quality.level < QUALITY.length - 1) {
+    quality.level = Math.min(QUALITY.length - 1, quality.level + (fps < 22 ? 2 : 1));
+    quality.dropped = true;
+    quality.good = 0;
+    applyQuality();
+    quality.settle = 1;
+  } else if (fps > 58) {
+    // only climb back after a long smooth stretch, so it never flickers between levels
+    if (++quality.good >= 8 && quality.level > 0 && !quality.dropped) {
+      quality.level--;
+      quality.good = 0;
+      applyQuality();
+      quality.settle = 1;
+    }
+  } else {
+    quality.good = 0;
+  }
+}
 dirLight.shadow.normalBias = 0.05;
 
 // Soft image-based reflections so steel, wet concrete and seats pick up highlights
@@ -1103,8 +1178,10 @@ function onResize() {
   measure(appEl);
   camera.aspect = view.w / view.h;
   camera.updateProjectionMatrix();
-  if (renderer) renderer.setSize(view.w, view.h);
-  else resize2d();
+  if (renderer) {
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY[quality.level].ratio));
+    renderer.setSize(view.w, view.h);
+  } else resize2d();
 }
 window.addEventListener('resize', onResize);
 window.addEventListener('orientationchange', () => setTimeout(onResize, 250));
@@ -1115,8 +1192,11 @@ let metricAccum = 0;
 
 function animate(now) {
   requestAnimationFrame(animate);
-  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  const rawDt = (now - lastTime) / 1000;
+  // Real-time speed down to 12 fps. (The old 0.05 s cap made anything under 20 fps run in slow motion.)
+  const dt = Math.min(1 / 12, rawDt);
   lastTime = now;
+  tuneQuality(rawDt);
   const elapsed = now / 1000;
 
   // Live arena metrics ticker

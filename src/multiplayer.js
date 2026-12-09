@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import { view } from './viewport.js';
 import { TRACKS } from './race.js';
+import { connectAll, connectAny, roomTopic } from './relay.js';
 import { applyThumb, displayName, isCharacter, DEFAULT_CHARACTER } from './characters.js';
 
 export const MAX_PLAYERS = 7;
 const PREFIX = 'pixelplaza-skate-';
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no look-alikes (0/O, 1/I)
 const SEND_HZ = 15;
+// ?relay in the URL skips the direct link, to test (or force) the relay path
+const FORCE_RELAY = typeof location !== 'undefined' && new URLSearchParams(location.search).has('relay');
 
 function makeCode() {
   let c = '';
@@ -39,6 +42,11 @@ export function createMultiplayer({ scene, createSkaterMesh, labelsLayer, getCha
     laps: 3,
     racing: false,
     sendTimer: 0,
+    relays: [], // host: broker connections
+    guestRelay: null, // guest: broker connection when the direct link failed
+    relayTimer: 0,
+    joinTimer: 0,
+    attempt: 0,
   };
   const local = { x: 0, y: 0, z: 0, h: 0, total: 0, fin: null };
   const remotes = new Map(); // id -> { mesh, tag, name, target, pos, h, total, fin }
@@ -153,6 +161,10 @@ export function createMultiplayer({ scene, createSkaterMesh, labelsLayer, getCha
   }
 
   /* ---------- networking ---------- */
+  // Two transports. Direct WebRTC (PeerJS) is fastest; when a network blocks it, guests fall back
+  // to relaying through a public MQTT broker (see relay.js). The host listens on both.
+
+  const ICE = { config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }] } };
 
   const send = (conn, msg) => {
     if (conn && conn.open) conn.send(msg);
@@ -168,11 +180,18 @@ export function createMultiplayer({ scene, createSkaterMesh, labelsLayer, getCha
     if (net.isHost) broadcast(lobbyMsg());
   }
 
-  async function openPeer(id) {
+  async function openPeer(id, wait = 15000) {
     const { Peer } = await import('peerjs');
     return new Promise((resolve, reject) => {
-      const peer = id ? new Peer(id) : new Peer();
-      const timer = setTimeout(() => reject(new Error('timeout')), 15000);
+      const peer = id ? new Peer(id, ICE) : new Peer(ICE);
+      const timer = setTimeout(() => {
+        try {
+          peer.destroy();
+        } catch {
+          /* ignore */
+        }
+        reject(new Error('timeout'));
+      }, wait);
       peer.on('open', () => {
         clearTimeout(timer);
         resolve(peer);
@@ -184,6 +203,30 @@ export function createMultiplayer({ scene, createSkaterMesh, labelsLayer, getCha
     });
   }
 
+  /** A connection-shaped object for the relay, so host and guest code treat both transports alike. */
+  function relayConn(id, sendFn) {
+    const handlers = { open: [], data: [], close: [], error: [] };
+    const c = {
+      peer: id,
+      open: true,
+      relay: true,
+      lastSeen: performance.now(),
+      on(ev, fn) {
+        handlers[ev].push(fn);
+      },
+      emit(ev, arg) {
+        for (const fn of handlers[ev]) fn(arg);
+      },
+      send: sendFn,
+      close() {
+        if (!c.open) return;
+        c.open = false;
+        c.emit('close');
+      },
+    };
+    return c;
+  }
+
   function saveName() {
     try {
       localStorage.setItem('pixelplaza.name', myName());
@@ -192,9 +235,63 @@ export function createMultiplayer({ scene, createSkaterMesh, labelsLayer, getCha
     }
   }
 
+  function acceptConn(conn) {
+    conn.on('open', () => {
+      if (net.players.length >= MAX_PLAYERS || net.racing) {
+        send(conn, { t: 'refused', why: net.racing ? 'A race is in progress. Try again in a minute.' : 'That room is full (7 skaters).' });
+        setTimeout(() => conn.close(), 400);
+        return;
+      }
+      net.conns.set(conn.peer, conn);
+    });
+    conn.on('data', (msg) => hostOnData(conn, msg));
+    conn.on('close', () => dropPlayer(conn.peer));
+    conn.on('error', () => dropPlayer(conn.peer));
+  }
+
+  async function startHostRelays(code) {
+    const base = roomTopic(code);
+    const brokers = await connectAll(6000);
+    if (net.code !== code || !net.isHost) {
+      for (const b of brokers) b.close();
+      return 0;
+    }
+    net.relays = brokers;
+    for (const b of brokers) {
+      b.subscribe(`${base}/h`);
+      b.on('message', (topic, env) => {
+        if (!env || typeof env.from !== 'string' || !env.m || typeof env.m !== 'object') return;
+        const id = 'r-' + env.from.slice(0, 24);
+        let conn = net.conns.get(id);
+        if (!conn) {
+          if (env.m.t !== 'hello') return;
+          const to = `${base}/c/${env.from}`;
+          conn = relayConn(id, (msg) => b.publish(to, msg));
+          acceptConn(conn);
+          conn.emit('open');
+          if (!net.conns.has(id)) return; // refused
+        }
+        conn.lastSeen = performance.now();
+        if (env.m.t === 'bye') conn.close();
+        else conn.emit('data', env.m);
+      });
+    }
+    clearInterval(net.relayTimer);
+    net.relayTimer = setInterval(() => {
+      const now = performance.now();
+      for (const c of net.conns.values()) {
+        if (!c.relay) continue;
+        if (now - c.lastSeen > 15000) c.close();
+        else send(c, { t: 'ping' });
+      }
+    }, 2500);
+    return brokers.length;
+  }
+
   async function host() {
     saveName();
     setStatus('Creating room…');
+    let peerless = false;
     for (let attempt = 0; attempt < 4; attempt++) {
       const code = makeCode();
       try {
@@ -203,32 +300,31 @@ export function createMultiplayer({ scene, createSkaterMesh, labelsLayer, getCha
         break;
       } catch (err) {
         if (err && err.type !== 'unavailable-id') {
-          setStatus('Could not reach the matchmaking service. Check your connection and try again.', true);
-          return;
+          peerless = true; // matchmaking unreachable: run the room on the relay alone
+          break;
         }
       }
     }
-    if (!net.peer) {
+    if (!net.peer && !peerless) {
       setStatus('Could not create a room. Try again.', true);
       return;
     }
+    if (!net.code) net.code = makeCode();
     net.isHost = true;
     net.myId = 'host';
     net.players = [{ id: 'host', name: myName(), character: getCharacter() }];
-    net.peer.on('connection', (conn) => {
-      conn.on('open', () => {
-        if (net.players.length >= MAX_PLAYERS || net.racing) {
-          send(conn, { t: 'refused', why: net.racing ? 'A race is in progress. Try again in a minute.' : 'That room is full (7 skaters).' });
-          setTimeout(() => conn.close(), 400);
-          return;
-        }
-        net.conns.set(conn.peer, conn);
-      });
-      conn.on('data', (msg) => hostOnData(conn, msg));
-      conn.on('close', () => dropPlayer(conn.peer));
-      conn.on('error', () => dropPlayer(conn.peer));
-    });
-    net.peer.on('disconnected', () => net.peer && !net.peer.destroyed && net.peer.reconnect());
+    if (net.peer) {
+      net.peer.on('connection', acceptConn);
+      net.peer.on('disconnected', () => net.peer && !net.peer.destroyed && net.peer.reconnect());
+      startHostRelays(net.code).catch(() => {});
+    } else {
+      const n = await startHostRelays(net.code).catch(() => 0);
+      if (!n) {
+        leave(false);
+        setStatus('Could not reach the matchmaking service. Check your connection and try again.', true);
+        return;
+      }
+    }
     setStatus('');
     show('lobby');
     pushLobby();
@@ -254,6 +350,38 @@ export function createMultiplayer({ scene, createSkaterMesh, labelsLayer, getCha
     }
   }
 
+  function guestOnData(msg) {
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.t === 'welcome') {
+      net.myId = msg.id;
+      setStatus('');
+      show('lobby');
+    } else if (msg.t === 'refused') {
+      leave(false);
+      setStatus(msg.why, true);
+    } else if (msg.t === 'lobby') {
+      net.players = msg.players;
+      net.track = msg.track;
+      net.laps = msg.laps;
+      syncRemotes();
+      renderLobby();
+    } else if (msg.t === 'start') {
+      beginRace(msg.track, msg.laps);
+    } else if (msg.t === 'states') {
+      for (const s of msg.list) if (s.id !== net.myId) applyState(s);
+    }
+  }
+
+  function guestOnClose() {
+    const wasIn = !!net.myId;
+    leave(false);
+    if (wasIn) {
+      setStatus('The host closed the room.', true);
+      onLeave();
+      show('entry');
+    }
+  }
+
   async function join() {
     saveName();
     const code = codeEl.value.trim().toUpperCase();
@@ -261,65 +389,120 @@ export function createMultiplayer({ scene, createSkaterMesh, labelsLayer, getCha
       setStatus('Enter the room code your friend shared.', true);
       return;
     }
+    leave(false);
     setStatus('Joining…');
-    try {
-      net.peer = await openPeer();
-    } catch {
-      setStatus('Could not reach the matchmaking service. Check your connection and try again.', true);
+    const attempt = ++net.attempt;
+    const stale = () => attempt !== net.attempt;
+    net.code = code;
+    let settled = false;
+    let noDirectRoom = false;
+    let relayStarted = false;
+
+    const fail = (text) => {
+      if (settled || stale()) return;
+      settled = true;
+      leave(false);
+      setStatus(text, true);
+    };
+    const adopt = (conn, direct) => {
+      if (settled || stale()) return false;
+      settled = true;
+      clearTimeout(net.joinTimer);
+      net.hostConn = conn;
+      conn.on('data', guestOnData);
+      conn.on('close', guestOnClose);
+      if (direct) {
+        if (net.guestRelay) {
+          net.guestRelay.close();
+          net.guestRelay = null;
+        }
+        send(conn, { t: 'hello', name: myName(), character: getCharacter() });
+      } else if (net.peer) {
+        try {
+          net.peer.destroy();
+        } catch {
+          /* ignore */
+        }
+        net.peer = null;
+      }
+      return true;
+    };
+
+    const startRelay = async () => {
+      if (relayStarted || settled || stale()) return;
+      relayStarted = true;
+      setStatus(noDirectRoom ? 'Looking for the room…' : 'Direct link blocked on this network. Connecting through the relay…');
+      let b;
+      try {
+        b = await connectAny(7000);
+      } catch {
+        fail('Could not connect to that room. Check your internet connection and try again.');
+        return;
+      }
+      if (settled || stale()) {
+        b.close();
+        return;
+      }
+      net.guestRelay = b;
+      const base = roomTopic(code);
+      const rid = Math.random().toString(36).slice(2, 12);
+      const conn = relayConn('host', (msg) => b.publish(`${base}/h`, { from: rid, m: msg }));
+      b.subscribe(`${base}/c/${rid}`);
+      b.on('message', (topic, m) => {
+        if (!m || typeof m !== 'object') return;
+        conn.lastSeen = performance.now();
+        if (!net.hostConn && !adopt(conn, false)) return;
+        if (net.hostConn !== conn) return;
+        if (m.t === 'closed') conn.close();
+        else conn.emit('data', m);
+      });
+      b.on('close', () => conn.close());
+      // the broker needs a moment to register the subscription before the host answers
+      setTimeout(() => !stale() && conn.send({ t: 'hello', name: myName(), character: getCharacter() }), 350);
+      clearInterval(net.relayTimer);
+      net.relayTimer = setInterval(() => {
+        if (net.hostConn !== conn) return;
+        if (performance.now() - conn.lastSeen > 15000) conn.close();
+        else conn.send({ t: 'ping' });
+      }, 2500);
+      clearTimeout(net.joinTimer);
+      net.joinTimer = setTimeout(() => {
+        if (!net.hostConn) fail(noDirectRoom ? `No room with code ${code}. Check the code and try again.` : 'Could not connect to that room. The host may have left. Ask them for a new code.');
+      }, 9000);
+    };
+
+    if (FORCE_RELAY) {
+      startRelay();
       return;
     }
+    try {
+      net.peer = await openPeer(undefined, 8000);
+    } catch {
+      startRelay();
+      return;
+    }
+    if (stale()) return;
     net.peer.on('error', (err) => {
       if (err && err.type === 'peer-unavailable') {
-        leave(false);
-        setStatus(`No room with code ${code}. Check the code and try again.`, true);
+        noDirectRoom = true; // the host may still be on the relay only
       }
+      startRelay();
     });
     const conn = net.peer.connect(PREFIX + code, { reliable: true });
-    net.hostConn = conn;
-    net.code = code;
-    const timer = setTimeout(() => {
-      if (!conn.open) {
-        leave(false);
-        setStatus('Could not connect to that room. The host may have left, or a network is blocking direct connections.', true);
-      }
-    }, 14000);
-    conn.on('open', () => {
-      clearTimeout(timer);
-      send(conn, { t: 'hello', name: myName(), character: getCharacter() });
-    });
-    conn.on('data', (msg) => {
-      if (!msg || typeof msg !== 'object') return;
-      if (msg.t === 'welcome') {
-        net.myId = msg.id;
-        setStatus('');
-        show('lobby');
-      } else if (msg.t === 'refused') {
-        leave(false);
-        setStatus(msg.why, true);
-      } else if (msg.t === 'lobby') {
-        net.players = msg.players;
-        net.track = msg.track;
-        net.laps = msg.laps;
-        syncRemotes();
-        renderLobby();
-      } else if (msg.t === 'start') {
-        beginRace(msg.track, msg.laps);
-      } else if (msg.t === 'states') {
-        for (const s of msg.list) if (s.id !== net.myId) applyState(s);
-      }
-    });
-    conn.on('close', () => {
-      const wasIn = !!net.myId;
-      leave(false);
-      if (wasIn) {
-        setStatus('The host closed the room.', true);
-        onLeave();
-        show('entry');
-      }
-    });
+    conn.on('open', () => adopt(conn, true));
+    net.joinTimer = setTimeout(startRelay, 5000);
   }
 
   function leave(notify = true) {
+    clearTimeout(net.joinTimer);
+    clearInterval(net.relayTimer);
+    if (net.isHost) {
+      for (const c of net.conns.values()) if (c.relay) send(c, { t: 'closed' });
+    } else if (net.hostConn && net.hostConn.relay) {
+      send(net.hostConn, { t: 'bye' });
+    }
+    const relays = [...net.relays, ...(net.guestRelay ? [net.guestRelay] : [])];
+    setTimeout(() => relays.forEach((b) => b.close()), 150);
     if (net.peer) {
       try {
         net.peer.destroy();
@@ -327,7 +510,7 @@ export function createMultiplayer({ scene, createSkaterMesh, labelsLayer, getCha
         /* already gone */
       }
     }
-    Object.assign(net, { peer: null, isHost: false, code: '', myId: '', hostConn: null, players: [], racing: false });
+    Object.assign(net, { peer: null, isHost: false, code: '', myId: '', hostConn: null, players: [], racing: false, relays: [], guestRelay: null });
     net.conns.clear();
     syncRemotes();
     if (notify) onLeave();
