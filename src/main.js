@@ -1301,15 +1301,29 @@ function animate(now) {
       const sgn = Math.sign(state.speed);
       const headOn = Math.max(0, -((Math.sin(state.moveHeading) * sgn * px) / push + (Math.cos(state.moveHeading) * sgn * pz) / push));
       if (headOn > 0.04) {
+        // softened: you still can't pass through, but a hit only takes part of your speed and never wipes you out
         const impact = Math.abs(state.speed) * headOn;
-        state.speed *= 1 - 0.85 * headOn;
-        if (impact > 5 && game.hitCooldown <= 0) {
-          game.hitCooldown = 0.35;
-          state.shake = Math.max(state.shake, Math.min(0.7, impact / 26));
-          audio.thud(Math.min(1, impact / 24));
-          sparks.burst(state.x, state.y + 0.6, state.z, Math.round(4 + impact / 2), 0xf4f1e8, 3.5);
-          if (impact > 17 && state.started) bail('CRASHED');
-          else if (impact > 10) showBanner('BUMP', 'bail');
+        state.speed *= 1 - 0.45 * headOn;
+        // glance off: turn the board along the surface so you keep rolling instead of sticking to it
+        if (headOn < 0.92) {
+          const nx = px / push;
+          const nz = pz / push;
+          const dx = Math.sin(state.moveHeading) * sgn;
+          const dz = Math.cos(state.moveHeading) * sgn;
+          const along = dx * nx + dz * nz;
+          const tx = dx - nx * along;
+          const tz = dz - nz * along;
+          const slide = Math.atan2(tx * sgn, tz * sgn);
+          const turn = Math.atan2(Math.sin(slide - state.heading), Math.cos(slide - state.heading)) * 0.7;
+          state.heading += turn;
+          state.moveHeading += turn;
+        }
+        if (impact > 7 && game.hitCooldown <= 0) {
+          game.hitCooldown = 0.4;
+          state.shake = Math.max(state.shake, Math.min(0.3, impact / 60));
+          audio.thud(Math.min(0.6, impact / 40));
+          sparks.burst(state.x, state.y + 0.6, state.z, Math.round(3 + impact / 4), 0xf4f1e8, 3);
+          if (impact > 14) showBanner('BUMP', 'bail');
         }
       }
     }
