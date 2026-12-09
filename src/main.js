@@ -2,9 +2,9 @@ import './style.css';
 import * as THREE from 'three';
 import { createSalesGlobe } from './globe.js';
 import { createSkatepark } from './park.js';
-import { createSkaterMesh, createGhostSkaters, updateSkaters, preloadCharacters } from './skater.js';
+import { createSkaterMesh, createGhostSkaters, updateSkaters } from './skater.js';
 import { SkateAudio } from './audio.js';
-import { CHARACTERS, DEFAULT_CHARACTER, characterThumb, displayName } from './characters.js';
+import { CHARACTERS, DEFAULT_CHARACTER, characterThumb, displayName, isCharacter } from './characters.js';
 import { createEnvironment } from './environment.js';
 import { createStadiumArena } from './stadium.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -86,11 +86,22 @@ scene.add(stadium.group);
 const globe = createSalesGlobe();
 scene.add(globe.group);
 
-const player = createSkaterMesh({ character: DEFAULT_CHARACTER });
+// start downloading the skater this player actually uses, not the default
+const startCharacter = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem('pixelplaza.save.v1'));
+    return saved && isCharacter(saved.character) ? saved.character : DEFAULT_CHARACTER;
+  } catch {
+    return DEFAULT_CHARACTER;
+  }
+})();
+const player = createSkaterMesh({ character: startCharacter });
 scene.add(player.root);
 
-preloadCharacters(['flying-Ghost', 'blob-Mushnub', 'blob-Wizard', 'big-Bunny']);
-const ghosts = createGhostSkaters(scene);
+// Downloads are ordered: your own skater first, then the map's scenery and the roaming skaters.
+// (A phone opening ~70 files at once left the player's character stuck in the queue.)
+const playerReady = Promise.race([player.ready || Promise.resolve(), new Promise((r) => setTimeout(r, 6000))]);
+const ghosts = createGhostSkaters(scene, playerReady);
 const audio = new SkateAudio();
 const progress = createProgression();
 const sparks = createSparks(scene);
@@ -126,6 +137,7 @@ function showTrack(id) {
     env.setWorldMode(themed ? arenas[trk.id].world : 'city');
     game.gravity = themed ? arenas[trk.id].gravity : 1;
     pickups.setLayout(themed ? arenas[trk.id].layout : null);
+    if (themed) playerReady.then(() => arenas[trk.id].activate());
   }
   return trk;
 }

@@ -8,17 +8,24 @@ import { characterGroup, characterModel, DEFAULT_CHARACTER } from './characters.
 const loader = new GLTFLoader();
 const cache = new Map();
 
+function fetchMonster(id, attempt = 0) {
+  return loader.loadAsync(characterModel(id)).catch((err) => {
+    // a dropped connection on a phone shouldn't lose the character for good: retry with a pause
+    if (attempt >= 3) throw err;
+    return new Promise((r) => setTimeout(r, 800 * (attempt + 1))).then(() => fetchMonster(id, attempt + 1));
+  });
+}
+
 function loadMonster(id) {
   if (!cache.has(id)) {
-    cache.set(
-      id,
-      loader.loadAsync(characterModel(id)).then((gltf) => {
+    const job = fetchMonster(id).then((gltf) => {
         gltf.scene.updateMatrixWorld(true);
         const box = new THREE.Box3().setFromObject(gltf.scene);
         const size = box.getSize(new THREE.Vector3());
         return { scene: gltf.scene, clips: gltf.animations, minY: box.min.y, height: size.y, width: Math.max(size.x, size.z) };
-      })
-    );
+      });
+    job.catch(() => cache.delete(id)); // let a later pick try again
+    cache.set(id, job);
   }
   return cache.get(id);
 }
@@ -52,7 +59,7 @@ export function updateSkaters(dt) {
  * A 3D monster riding a chunky skateboard. Ground monsters stand on the deck; flyers hover above it.
  * Animation follows how the skater is moving, so callers only have to move `root`.
  */
-export function createSkaterMesh({ character = DEFAULT_CHARACTER, deckColor = 0x1e293b, accentColor = 0xb4e855 } = {}) {
+export function createSkaterMesh({ character = DEFAULT_CHARACTER, deckColor = 0x1e293b, accentColor = 0xb4e855, after = null, lazy = false } = {}) {
   const root = new THREE.Group();
   const boardPivot = new THREE.Group();
   boardPivot.position.y = 0.22;
@@ -80,6 +87,16 @@ export function createSkaterMesh({ character = DEFAULT_CHARACTER, deckColor = 0x
   root.add(bodyGroup);
   const holder = new THREE.Group();
   bodyGroup.add(holder);
+
+  // stand-in shown until the real character has downloaded, so the board is never empty
+  const placeholder = new THREE.Group();
+  const ghostMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.5, transparent: true, opacity: 0.55 });
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.7, 4, 10), ghostMat);
+  torso.position.y = 0.72;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), ghostMat);
+  head.position.y = 1.45;
+  placeholder.add(torso, head);
+  holder.add(placeholder);
 
   // soft glow under flyers so they read as hovering, not floating off
   const glow = new THREE.Mesh(
@@ -120,9 +137,10 @@ export function createSkaterMesh({ character = DEFAULT_CHARACTER, deckColor = 0x
     try {
       data = await loadMonster(id);
     } catch {
-      return;
+      return false;
     }
-    if (my !== st.token) return; // a newer pick arrived while this one loaded
+    if (my !== st.token) return false; // a newer pick arrived while this one loaded
+    placeholder.visible = false;
     if (st.model) {
       holder.remove(st.model);
       st.mixer.stopAllAction();
@@ -148,6 +166,7 @@ export function createSkaterMesh({ character = DEFAULT_CHARACTER, deckColor = 0x
     st.current = null;
     play(CLIPS[st.group].idle, 0);
     glow.material.opacity = st.group === 'flying' ? 0.35 : 0;
+    return true;
   }
 
   function tick(dt) {
@@ -182,6 +201,7 @@ export function createSkaterMesh({ character = DEFAULT_CHARACTER, deckColor = 0x
   }
 
   const handle = {
+    ready: null,
     root,
     boardPivot,
     bodyGroup,
@@ -196,7 +216,8 @@ export function createSkaterMesh({ character = DEFAULT_CHARACTER, deckColor = 0x
     },
   };
   skaters.add(handle);
-  setCharacter(character);
+  // the player's own skater loads straight away; others can wait their turn (after) or until asked (lazy)
+  if (!lazy) handle.ready = after ? after.then(() => setCharacter(character)) : setCharacter(character);
   return handle;
 }
 const _p = new THREE.Vector3();
@@ -204,7 +225,7 @@ const _p = new THREE.Vector3();
 /**
  * Autonomous AI monsters cruising around the plaza.
  */
-export function createGhostSkaters(scene) {
+export function createGhostSkaters(scene, after = null) {
   const configs = [
     { name: '@spooky', character: 'flying-Ghost', accent: 0x38bdf8, radius: 16, speed: 0.55, phase: 0.0 },
     { name: '@mushnub', character: 'blob-Mushnub', accent: 0xf43f5e, radius: 24, speed: -0.42, phase: 1.7 },
@@ -214,7 +235,7 @@ export function createGhostSkaters(scene) {
 
   const layer = document.getElementById('labels-layer');
   return configs.map((cfg) => {
-    const mesh = createSkaterMesh({ character: cfg.character, accentColor: cfg.accent });
+    const mesh = createSkaterMesh({ character: cfg.character, accentColor: cfg.accent, after });
     scene.add(mesh.root);
 
     const tag = document.createElement('div');

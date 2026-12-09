@@ -599,7 +599,7 @@ export function createRace({ scene, park, createSkaterMesh, labelsLayer, arenas 
     { name: '@armabee', character: 'flying-Armabee', accent: 0x38bdf8, lat: 3 },
   ];
   const npcs = npcDefs.map((d) => {
-    const mesh = createSkaterMesh({ character: d.character, accentColor: d.accent });
+    const mesh = createSkaterMesh({ character: d.character, accentColor: d.accent, lazy: true });
     mesh.root.visible = false;
     scene.add(mesh.root);
     const tag = document.createElement('div');

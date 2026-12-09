@@ -29,11 +29,17 @@ const _e = new THREE.Euler();
  * Options: shadows (default true), noFog (for far-away sky objects), spin (radians/s, for planets).
  * Returns the group the instances go into (filled once the file has loaded).
  */
+// While an arena is being built its loads are collected here and only started when the arena is shown.
+let collector = null;
+export function collectKitLoads(list) {
+  collector = list;
+}
+
 export function placeKit(parent, kit, name, items, { shadows = true, noFog = false } = {}) {
   const holder = new THREE.Group();
   parent.add(holder);
   if (!items.length) return holder;
-  loadKit(kitUrl(kit, name))
+  const job = () => loadKit(kitUrl(kit, name))
     .then((gltf) => {
       gltf.scene.updateMatrixWorld(true);
       gltf.scene.traverse((o) => {
@@ -57,7 +63,9 @@ export function placeKit(parent, kit, name, items, { shadows = true, noFog = fal
       });
     })
     .catch(() => {
-      /* scenery is optional: the arena still plays without it */
+      cache.delete(kitUrl(kit, name)); // try again next time the arena is shown
     });
+  if (collector) collector.push(job);
+  else job();
   return holder;
 }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { TRACKS, trackPoint } from './race.js';
-import { placeKit } from './kit.js';
+import { placeKit, collectKitLoads } from './kit.js';
 
 const BASE_URL = (import.meta.env && import.meta.env.BASE_URL) || './';
 
@@ -264,6 +264,8 @@ function moundGeometry(r, h) {
 /** Build one themed arena: its meshes plus the height, collision and grind queries for it. */
 export function createArena(id, parkHalf) {
   const def = ARENAS[id];
+  const kitJobs = [];
+  collectKitLoads(kitJobs); // scenery downloads wait until this arena is actually shown
   const track = TRACKS[id];
   const group = new THREE.Group();
   group.visible = false;
@@ -825,5 +827,13 @@ export function createArena(id, parkHalf) {
   }
   for (const p of def.pyramids) coins.push([p.x, p.h + 1.2, p.z], [p.x + 5, height(p.x + 5, p.z) + 1, p.z], [p.x - 5, height(p.x - 5, p.z) + 1, p.z]);
 
-  return { id, group, height, collide, rail, occupied, update: (dt) => update(dt), gravity: def.gravity || 1, world: def.world || 'city', layout: { coins, letters: def.letters } };
+  collectKitLoads(null);
+  let activated = false;
+  /** Start downloading this arena's scenery (once). */
+  const activate = () => {
+    if (activated) return;
+    activated = true;
+    for (const job of kitJobs) job();
+  };
+  return { id, group, activate, height, collide, rail, occupied, update: (dt) => update(dt), gravity: def.gravity || 1, world: def.world || 'city', layout: { coins, letters: def.letters } };
 }
