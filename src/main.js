@@ -348,21 +348,22 @@ const raceIntro =
 function setMode(mode) {
   game.mode = mode;
   const trk = TRACKS[game.track];
-  modeIntroEl.textContent = mode === 'race' ? `${raceIntro} ${trk.label}: ${trk.blurb}` : trickIntro;
-  document.getElementById('track-row').classList.toggle('hidden', mode !== 'race');
+  const trickNote = trk.id === 'ice' ? ' Ice Ring: no grip, so set up your lines early.' : trk.id === 'desert' ? ' Desert Dunes: sand and midday heat.' : '';
+  modeIntroEl.textContent = mode === 'race' ? `${raceIntro} ${trk.label}: ${trk.blurb}` : trickIntro + trickNote;
+  document.getElementById('track-row').classList.remove('hidden');
   document.querySelectorAll('#track-row .track-btn').forEach((b) => b.classList.toggle('active', b.dataset.track === game.track));
-  race.showTrack(mode === 'race' ? game.track : 'stadium');
+  race.showTrack(game.track);
   document.querySelectorAll('.mode-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
   document.getElementById('diff-row').classList.toggle('hidden', mode !== 'race');
   document.getElementById('btn-drop-in').textContent =
-    mode === 'race' ? `Start Race · ${trk.label} · ${DIFFICULTY[game.difficulty].label}` : 'Drop In';
+    mode === 'race' ? `Start Race · ${trk.label} · ${DIFFICULTY[game.difficulty].label}` : trk.id === 'stadium' ? 'Drop In' : `Drop In · ${trk.label}`;
 }
 
 document.querySelectorAll('.mode-btn').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
 document.querySelectorAll('#track-row .track-btn').forEach((b) =>
   b.addEventListener('click', () => {
     game.track = b.dataset.track;
-    setMode('race');
+    setMode(game.mode);
   })
 );
 
@@ -398,7 +399,7 @@ if (DIFFICULTY[urlParams.get('diff')]) {
   document.querySelectorAll('#diff-row .diff-btn').forEach((o) => o.classList.toggle('active', o.dataset.diff === game.difficulty));
 }
 if (TRACKS[urlParams.get('track')]) game.track = urlParams.get('track');
-if (urlParams.get('mode') === 'race') setMode('race');
+setMode(urlParams.get('mode') === 'race' ? 'race' : 'tricks');
 if (urlParams.has('debug')) window.__game = { state, race, park, trackPoint };
 
 // Hide / show the score, standings and info panels (H, or the on-screen button)
@@ -593,8 +594,10 @@ function endRace(info) {
 function startRun() {
   audio.unlock();
   race.stop();
-  race.showTrack('stadium');
+  // trick runs use the chosen track's surface and weather too
+  race.showTrack(game.track);
   restoreWorld();
+  applyTrackWorld();
   game.offLane = false;
   raceHudEl.classList.add('hidden');
   appEl.classList.remove('racing');
@@ -657,7 +660,7 @@ function endRun() {
 
   const floor = res.medal ? res.medal.score : 0;
   showResults({
-    title: "TIME'S UP",
+    title: race.track.id === 'stadium' ? "TIME'S UP" : `TIME'S UP · ${race.track.label.toUpperCase()}`,
     medal: res.medal ? res.medal.id : 'none',
     medalLabel: res.medal ? res.medal.label : 'No medal',
     headline: state.score.toLocaleString(),
@@ -1140,7 +1143,7 @@ function animate(now) {
     }
 
     // Surface rules for the themed circuits: sand off the line drags, ice barely grips
-    const surf = race.active ? race.track : null;
+    const surf = race.active || run.active ? race.track : null;
     const sandDrag = surf && surf.offLaneDrag && game.offLane && state.onGround ? surf.offLaneDrag : 1;
     const accelMul = surf && surf.accel ? surf.accel : 1;
     const coast = surf && surf.coast ? surf.coast : 0.28;
@@ -1166,7 +1169,7 @@ function animate(now) {
     }
   } else {
     // On ice the board points one way while you keep sliding another; it only slowly comes round
-    const grip = race.active && race.track.grip ? race.track.grip : 0;
+    const grip = (race.active || run.active) && race.track.grip ? race.track.grip : 0;
     if (!grip) state.moveHeading = state.heading;
     else if (state.onGround) {
       const slip = Math.atan2(Math.sin(state.heading - state.moveHeading), Math.cos(state.heading - state.moveHeading));
